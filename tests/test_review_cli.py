@@ -140,7 +140,7 @@ def test_review_cli_requires_classified_d2_manifest(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(cli, "make_runner", lambda *args: runner)
 
     assert invoke("D2") == 1
-    assert "classified/D2" in capsys.readouterr().err
+    assert "classified/D2" in capsys.readouterr().err.replace("\\", "/")
     assert not runner.calls
 
 
