@@ -3,8 +3,9 @@
 ``--restricted`` and ``--permission-prompts`` are not used: Claude Code 2.1.195
 does not accept them. Read-only tools stay enforced by ``--tools``/``--allowedTools``.
 
-Enforcement smoke tests with model inference remain pending. Codex does not
-have a verified all-tools-off mode; its diff-only runner fails preflight.
+Codex has no all-tools-off flag. Diff-only Codex runs use the same isolation
+flags as agent mode, run in an empty temporary directory, and are rejected
+when the event log shows any tool item (see ``c3.runners``).
 """
 
 _CLAUDE_CLEAN = [
@@ -18,7 +19,6 @@ CLAUDE_AGENT_READONLY = [
     '--allowedTools', 'Read,Glob,Grep',
 ]
 CLAUDE_JSON_OUTPUT = ['--output-format', 'json']
-CODEX_DIFF_ONLY: list[str] = []  # Unsupported, never used to invoke Codex.
 CODEX_AGENT_READONLY = [
     '--ignore-user-config', '--ignore-rules', '--ephemeral',
     '--sandbox', 'read-only', '-c', 'approval_policy="never"',
@@ -27,3 +27,4 @@ CODEX_AGENT_READONLY = [
     '--disable', 'apps', '--disable', 'plugins', '--disable', 'remote_plugin',
 ]
 CODEX_JSON_OUTPUT = ['--json', '--color', 'never']
+CODEX_DIFF_ONLY = list(CODEX_AGENT_READONLY)

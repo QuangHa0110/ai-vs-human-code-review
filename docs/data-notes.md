@@ -130,8 +130,9 @@ Diff mode supplies `--tools ""`. Agent mode exposes and allows only
 `--restricted` and `--permission-prompts none` were dropped on 2026-11-29 because
 Claude Code 2.1.195 rejects them; tool access is still limited by `--tools`. Local help describes safe mode as disabling personal
 customizations, including CLAUDE.md, skills, plugins, hooks and MCP servers;
-managed policy and managed-plugin hooks may still apply. Restricted mode confines
-file tools to working directories. This is not an independently verified OS
+managed policy and managed-plugin hooks may still apply. Without `--restricted`, Claude's read-only file
+tools are not confined to the snapshot directory; agent-mode logs must be checked
+in the pilot. This is not an independently verified OS
 filesystem sandbox. `--bare` is deliberately avoided because help says it does
 not use subscription OAuth/keychain authentication.
 
@@ -141,10 +142,14 @@ memories, multi-agent, apps and plugins, and configuration overrides disabling
 web search, approval prompts, and automatic AGENTS ingestion. A clean snapshot
 must be supplied; ignoring user config does not promise isolation from every
 managed or project configuration source. Authentication still uses CODEX_HOME.
-**Codex diff mode returns an unsupported preflight error without starting a
-process:** neither read-only sandboxing nor a no-tools prompt establishes an
-all-tools-off policy. Select `C3_GPT_BACKEND=openai_api` explicitly when diff-only
-reviews are required; the runner never silently changes provider.
+**Codex diff mode (since 2026-11-29)** has no all-tools-off flag, so it is
+verified after the fact: the runner uses the same isolation flags as agent mode,
+runs in a new empty temporary directory, appends an instruction not to use tools,
+and inspects the JSONL event log. Any `item.started`/`item.completed` item whose
+type is not `agent_message`, `reasoning` or `todo_list` makes the attempt invalid
+(`tool_use: <types>`); it is never cached, and re-running the same `c3 review`
+command retries it. Kept attempts therefore have log evidence that GPT saw only
+the diff. The share of rejected attempts is reported.
 
 Claude JSON is a result envelope; the runner extracts `structured_output` or
 the JSON text inside `result`. Codex JSON output is JSONL events; a successful

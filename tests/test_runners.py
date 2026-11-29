@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,7 +9,7 @@ import pytest
 from c3.config import ReviewerSpec
 from c3.runners import (
     ClaudeCliRunner, CodexCliRunner, DeepSeekApiRunner, OpenAIApiRunner,
-    make_runner, CachedRunner, RunResult,
+    make_runner, CachedRunner, RunResult, CODEX_NO_TOOLS_NOTE,
 )
 from c3.config import Settings
 
@@ -38,12 +39,83 @@ def test_claude_diff_uses_no_tools_and_parses_result():
     assert result.meta['usage'] == {'input_tokens': 12}
 
 
-def test_codex_diff_fails_before_invoking_cli():
-    def forbidden(*args, **kwargs):
-        pytest.fail('Unsupported mode must not launch any process')
-    result = CodexCliRunner(ReviewerSpec('gpt', 'codex_cli', 'pinned'), forbidden).run(
-        'system', 'diff', None, False)
-    assert 'unsupported' in result.error
+def _codex_exec(events, seen=None):
+    def execute(argv, **kwargs):
+        if '--version' in argv:
+            return SimpleNamespace(returncode=0, stdout='codex-cli 0.172.0', stderr='')
+        if seen is not None:
+            cwd = kwargs.get('cwd')
+            seen.update(argv=argv, input=kwargs.get('input'), cwd=cwd,
+                        listing=sorted(os.listdir(cwd)) if cwd is not None else None)
+        return SimpleNamespace(returncode=0, stdout='\n'.join(map(json.dumps, events)), stderr='')
+    return execute
+
+
+def _final(*items):
+    return [{'type': 'thread.started', 'thread_id': '1'}, *items,
+            {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': '[]'}},
+            {'type': 'turn.completed', 'usage': {'input_tokens': 4}}]
+
+
+def _codex_diff(events, workdir, seen=None):
+    return CodexCliRunner(ReviewerSpec('gpt', 'codex_cli', 'pinned'), _codex_exec(events, seen)).run(
+        'system', 'diff', workdir, False)
+
+
+def test_codex_diff_only_accepts_clean_log(tmp_path):
+    seen = {}
+    result = _codex_diff(_final({'type': 'item.completed', 'item': {'type': 'reasoning', 'text': 'x'}}),
+                         tmp_path, seen)
+    assert result.error is None and result.text == '[]'
+    assert seen['argv'][seen['argv'].index('--sandbox') + 1] == 'read-only'
+    assert seen['input'].endswith(CODEX_NO_TOOLS_NOTE)
+    assert result.meta['tool_items'] == []
+
+
+def test_codex_diff_only_rejects_completed_command(tmp_path):
+    result = _codex_diff(_final({'type': 'item.completed', 'item': {'type': 'command_execution'}}), tmp_path)
+    assert result.error == 'tool_use: command_execution'
+    assert result.meta['tool_items'] == ['command_execution']
+
+
+def test_codex_diff_only_rejects_started_tool_item(tmp_path):
+    result = _codex_diff(_final({'type': 'item.started', 'item': {'type': 'file_change'}}), tmp_path)
+    assert result.error == 'tool_use: file_change'
+
+
+def test_codex_diff_only_rejects_unknown_item_type(tmp_path):
+    result = _codex_diff(_final({'type': 'item.completed', 'item': {'type': 'web_search'}},
+                                {'type': 'item.completed', 'item': {'type': 'some_new_tool'}}), tmp_path)
+    assert result.error == 'tool_use: some_new_tool,web_search'
+
+
+def test_codex_diff_only_none_workdir_uses_fresh_empty_dir():
+    seen = {}
+    result = _codex_diff(_final(), None, seen)
+    assert result.error is None
+    cwd = Path(seen['cwd'])
+    assert cwd.name.startswith('c3-codex-')
+    assert seen['listing'] == []
+    assert cwd.resolve() != Path.cwd().resolve()
+    assert not cwd.exists()
+
+
+def test_codex_diff_only_rejects_nonempty_workdir(tmp_path):
+    (tmp_path / 'x').write_text('1')
+    seen = {}
+    result = _codex_diff(_final(), tmp_path, seen)
+    assert result.error == 'preflight: diff-only workdir must be empty'
+    assert 'argv' not in seen
+
+
+def test_cache_identity_uses_runner_version_v2(tmp_path):
+    class Fake:
+        def run(self, *args):
+            return RunResult('[]', {})
+    CachedRunner(Fake(), tmp_path, 'tag').with_context(
+        run_idx=0, attempt_idx=0, context='c', model='m', tool_version='v').run('s', 'u', None, False)
+    record = json.loads(next(tmp_path.glob('*.json')).read_text(encoding='utf-8'))
+    assert record['identity']['runner_version'] == 'c3-runners-v2'
 
 
 def test_codex_agent_parses_final_message_from_jsonl(tmp_path):

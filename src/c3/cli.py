@@ -24,7 +24,7 @@ from c3.classify import classify_references, keep_actionable
 from c3.checkout import prepare_checkout
 from c3.cli_flags import (
     CLAUDE_AGENT_READONLY, CLAUDE_DIFF_ONLY, CLAUDE_JSON_OUTPUT,
-    CODEX_AGENT_READONLY, CODEX_JSON_OUTPUT,
+    CODEX_AGENT_READONLY, CODEX_DIFF_ONLY, CODEX_JSON_OUTPUT,
 )
 from c3.config import load_settings
 from c3.diffutil import filter_java
@@ -421,7 +421,7 @@ def _review(args: argparse.Namespace) -> int:
     if type(runner).__name__ == "ClaudeCliRunner":
         flags = (CLAUDE_AGENT_READONLY if args.mode == "agent" else CLAUDE_DIFF_ONLY) + CLAUDE_JSON_OUTPUT
     elif type(runner).__name__ == "CodexCliRunner":
-        flags = CODEX_AGENT_READONLY + CODEX_JSON_OUTPUT if args.mode == "agent" else []
+        flags = (CODEX_AGENT_READONLY if args.mode == "agent" else CODEX_DIFF_ONLY) + CODEX_JSON_OUTPUT
     else:
         flags = []
     with TemporaryDirectory(prefix="c3-review-") as temp_root:

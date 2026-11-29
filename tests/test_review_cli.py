@@ -176,3 +176,25 @@ def test_review_cli_retries_parse_failure_and_persists_error(tmp_path, monkeypat
     record = json.loads((tmp_path / "reviews/D1/claude/diff/run1/org__example#1.json").read_text())
     assert record["parse_error"] is False
     assert record["comments"] == []
+
+
+def test_review_cli_codex_diff_records_diff_flags(tmp_path, monkeypatch):
+    from c3.cli_flags import CODEX_DIFF_ONLY, CODEX_JSON_OUTPUT
+
+    class CodexCliRunner(FakeRunner):
+        def __init__(self):
+            super().__init__()
+            self.spec = ReviewerSpec("gpt", "codex_cli", "fixture-model")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("C3_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("C3_MODEL_GPT", "fixture-model")
+    write_pr(tmp_path, make_pr())
+    runner = CodexCliRunner()
+    monkeypatch.setattr(cli, "make_runner", lambda *args: runner)
+
+    assert cli.main(["review", "--reviewer", "gpt", "--mode", "diff",
+                     "--runs", "1", "--dataset", "D1"]) == 0
+    record = json.loads((tmp_path / "reviews/D1/gpt/diff/run1/org__example#1.json").read_text())
+    assert record["fingerprint_input"]["flags"] == CODEX_DIFF_ONLY + CODEX_JSON_OUTPUT
+    assert CODEX_DIFF_ONLY

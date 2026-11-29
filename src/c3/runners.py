@@ -14,7 +14,7 @@ from typing import Protocol
 
 from c3.cli_flags import (
     CLAUDE_DIFF_ONLY, CLAUDE_AGENT_READONLY, CLAUDE_JSON_OUTPUT,
-    CODEX_AGENT_READONLY, CODEX_JSON_OUTPUT,
+    CODEX_AGENT_READONLY, CODEX_DIFF_ONLY, CODEX_JSON_OUTPUT,
 )
 from c3.config import ReviewerSpec, Settings
 from c3.jsonutil import extract_json
@@ -78,21 +78,39 @@ class ClaudeCliRunner:
             return RunResult('', meta, f'parse_error: {exc}')
 
 
+CODEX_ALLOWED_ITEM_TYPES = frozenset({'agent_message', 'reasoning', 'todo_list'})
+CODEX_NO_TOOLS_NOTE = ('Do not run commands, read files, or use any tool. '
+                       'Everything you need is in this message.')
+
+
 class CodexCliRunner:
     def __init__(self, spec: ReviewerSpec, exec_fn=subprocess.run, *, timeout: float = 900):
         self.spec, self.exec_fn, self.timeout = spec, exec_fn, timeout
         self.tool_version = None
 
     def run(self, system, user, workdir, allow_read_tools):
+        if allow_read_tools:
+            return self._run(system, user, workdir, True)
+        if workdir is None:
+            with tempfile.TemporaryDirectory(prefix='c3-codex-') as empty:
+                return self._run(system, user, Path(empty), False)
+        return self._run(system, user, workdir, False)
+
+    def _run(self, system, user, workdir, allow_read_tools):
+        flags = CODEX_AGENT_READONLY if allow_read_tools else CODEX_DIFF_ONLY
         argv = ['codex', '--no-daemon', 'exec', '--model', self.spec.model,
-                *CODEX_AGENT_READONLY, *CODEX_JSON_OUTPUT, '-']
+                *flags, *CODEX_JSON_OUTPUT, '-']
         meta = dict(tool='codex', tool_version=self.tool_version, model=self.spec.model,
                     argv=argv, started_at=datetime.now(timezone.utc).isoformat(), usage=None)
-        if not allow_read_tools:
-            return RunResult('', meta, 'unsupported: Codex no-tools mode is not verified; '
-                             'explicitly configure openai_api for diff-only reviews')
         if workdir is None:
             return RunResult('', meta, 'preflight: agent mode requires a snapshot workdir')
+        if not allow_read_tools:
+            meta['tool_items'] = []
+            if any(Path(workdir).iterdir()):
+                return RunResult('', meta, 'preflight: diff-only workdir must be empty')
+        prompt = system + '\n\n' + user
+        if not allow_read_tools:
+            prompt += '\n\n' + CODEX_NO_TOOLS_NOTE
         try:
             if self.tool_version is None:
                 version = self.exec_fn(['codex', '--version'], capture_output=True,
@@ -101,23 +119,29 @@ class CodexCliRunner:
                     return RunResult('', meta, 'preflight: CLI version check failed')
                 self.tool_version = version.stdout.strip()
             meta['tool_version'] = self.tool_version
-            result = self.exec_fn(argv, input=system + '\n\n' + user, cwd=workdir,
+            result = self.exec_fn(argv, input=prompt, cwd=workdir,
                                   capture_output=True, text=True, timeout=self.timeout)
             meta.update(exit_code=result.returncode, stderr=result.stderr, stdout=result.stdout)
             if result.returncode:
                 return RunResult('', meta, f'cli_failure: exit {result.returncode}')
-            final, completed = None, False
+            final, completed, tool_items = None, False, set()
             for line in result.stdout.splitlines():
                 event = json.loads(line)
                 if event.get('type') in {'error', 'turn.failed'}:
                     return RunResult('', meta, 'cli_failure: error event')
-                if event.get('type') == 'item.completed':
+                if event.get('type') in {'item.started', 'item.completed'}:
                     item = event.get('item', {})
-                    if item.get('type') == 'agent_message':
+                    if item.get('type') not in CODEX_ALLOWED_ITEM_TYPES:
+                        tool_items.add(str(item.get('type')))
+                    if event['type'] == 'item.completed' and item.get('type') == 'agent_message':
                         final = item.get('text')
                 if event.get('type') == 'turn.completed':
                     completed = True
                     meta['usage'] = event.get('usage')
+            if not allow_read_tools:
+                meta['tool_items'] = sorted(tool_items)
+                if tool_items:
+                    return RunResult('', meta, 'tool_use: ' + ','.join(sorted(tool_items)))
             if not completed or not isinstance(final, str):
                 raise ValueError('Missing completed turn or final agent message')
             extract_json(final)
@@ -217,7 +241,7 @@ class CachedRunner:
             return self.inner.run(system, user, workdir, allow_read_tools)
         spec = getattr(self.inner, 'spec', None)
         identity = dict(
-            cache_version=1, runner_version='c3-runners-v1', tag=self.tag,
+            cache_version=1, runner_version='c3-runners-v2', tag=self.tag,
             runner=type(self.inner).__name__, timeout=getattr(self.inner, 'timeout', None),
             reviewer=asdict(spec) if spec is not None else None,
             **self.cache_context, system=system, user=user, allow_read_tools=allow_read_tools,
