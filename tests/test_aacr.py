@@ -163,6 +163,30 @@ def test_load_aacr_does_not_publish_when_diff_unavailable(aacr_output, monkeypat
     assert not aacr_output.exists()
 
 
+@pytest.mark.parametrize("status", [404, 422])
+def test_load_aacr_skips_prs_whose_commits_are_gone(aacr_output, monkeypatch, status):
+    def respond(request):
+        if "/acme/example/" in request.url.path:
+            return httpx.Response(status, json={"message": "No commit found"})
+        return httpx.Response(200, text=JAVA_DIFF)
+
+    http = httpx.Client(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr("c3.github_client.httpx.Client", lambda **kwargs: http)
+    assert run_load_aacr() == 0
+    assert {file.name for file in aacr_output.iterdir()} == {"acme__other#9.json", "_meta.json"}
+    meta = json.loads((aacr_output / "_meta.json").read_bytes())
+    assert meta["unavailable_prs"] == [{"pr_id": "acme/example#8", "reason": f"github_{status}"}]
+    assert meta["selected_pr_ids"] == ["acme/other#9"]
+    assert meta["evaluation"]["prs"] == 1
+
+
+def test_load_aacr_fails_when_every_pr_is_gone(aacr_output, monkeypatch):
+    http = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(404)))
+    monkeypatch.setattr("c3.github_client.httpx.Client", lambda **kwargs: http)
+    assert run_load_aacr() == 1
+    assert not aacr_output.exists()
+
+
 def test_load_aacr_preserves_nonempty_output(aacr_output, monkeypatch):
     aacr_output.mkdir(parents=True)
     existing = aacr_output / "existing.json"

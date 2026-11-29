@@ -68,18 +68,31 @@ def _load_aacr(args: argparse.Namespace) -> int:
     prs, audit = load_aacr_with_audit(args.positive, args.negative)
     prs, _ = anonymize(prs, salt)
     github = GitHubClient(settings.github_token or "")
+    retained, unavailable = [], []
     try:
         for pr in prs:
-            diff = github.compare_diff(pr.repo, pr.base_sha, pr.review_sha)
+            try:
+                diff = github.compare_diff(pr.repo, pr.base_sha, pr.review_sha)
+            except httpx.HTTPStatusError as exc:
+                # The reviewed commit was force-pushed away; no leak-free diff exists.
+                if exc.response.status_code not in {404, 422}:
+                    raise
+                unavailable.append({"pr_id": pr.pr_id, "reason": f"github_{exc.response.status_code}"})
+                continue
             pr.diff = filter_java(diff)
             if not pr.diff:
                 raise ValueError(f"No Java diff for {pr.pr_id} at its AACR commits")
+            retained.append(pr)
     except httpx.HTTPError as exc:
         raise ValueError(f"GitHub comparison failed: {exc}") from exc
     finally:
         github.close()
+    if not retained:
+        raise ValueError("No D1 PR has reachable AACR commits on GitHub")
 
-    _publish_import(output, prs, {**audit, "evaluation": aacr_summary(prs)})
+    _publish_import(output, retained, {**audit, "evaluation": aacr_summary(retained),
+                                       "selected_pr_ids": [pr.pr_id for pr in retained],
+                                       "unavailable_prs": unavailable})
     return 0
 
 
