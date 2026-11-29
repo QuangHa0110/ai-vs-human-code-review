@@ -365,3 +365,28 @@ def test_claude_agent_rejects_tools_outside_snapshot(tmp_path, block):
     result = ClaudeCliRunner(ReviewerSpec('claude', 'claude_cli', 'pinned'), _claude_stream(block)).run(
         's', 'u', tmp_path, True)
     assert result.error == 'tool_use: outside_snapshot'
+
+
+def test_cli_path_uses_env_override(monkeypatch):
+    from c3.runners import _cli_path
+    monkeypatch.setenv('C3_CLAUDE_BIN', 'X:/tools/claude.exe')
+    assert _cli_path('claude', 'C3_CLAUDE_BIN') == 'X:/tools/claude.exe'
+
+
+def test_cli_path_rejects_cmd_shim(monkeypatch):
+    import c3.runners as runners
+    monkeypatch.delenv('C3_CLAUDE_BIN', raising=False)
+    monkeypatch.setattr(runners.shutil, 'which', lambda name: r'C:\npm\claude.CMD')
+    with pytest.raises(ValueError, match='C3_CLAUDE_BIN'):
+        runners._cli_path('claude', 'C3_CLAUDE_BIN')
+
+
+@pytest.mark.parametrize('runner_type', [ClaudeCliRunner, CodexCliRunner])
+def test_runner_uses_configured_executable(runner_type, tmp_path):
+    calls = []
+    def execute(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=1, stdout='', stderr='')
+    runner_type(ReviewerSpec('x', 'claude_cli', 'pinned'), execute, executable='X:/bin/tool.exe').run(
+        's', 'u', tmp_path, True)
+    assert calls and all(argv[0] == 'X:/bin/tool.exe' for argv in calls)

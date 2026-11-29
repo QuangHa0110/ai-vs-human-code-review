@@ -3,6 +3,7 @@
 import json
 import hashlib
 import os
+import shutil
 import subprocess
 import tempfile
 from dataclasses import asdict
@@ -66,19 +67,20 @@ def _outside_snapshot(call: dict, workdir: Path) -> bool:
 
 
 class ClaudeCliRunner:
-    def __init__(self, spec: ReviewerSpec, exec_fn=subprocess.run, *, timeout: float = 300):
-        self.spec, self.exec_fn, self.timeout = spec, exec_fn, timeout
+    def __init__(self, spec: ReviewerSpec, exec_fn=subprocess.run, *, timeout: float = 300,
+                 executable: str = 'claude'):
+        self.spec, self.exec_fn, self.timeout, self.executable = spec, exec_fn, timeout, executable
         self.tool_version = None
 
     def run(self, system, user, workdir, allow_read_tools):
         flags = (CLAUDE_AGENT_READONLY + CLAUDE_STREAM_OUTPUT if allow_read_tools
                  else CLAUDE_DIFF_ONLY + CLAUDE_JSON_OUTPUT)
-        argv = ['claude', '-p', '--model', self.spec.model, '--system-prompt', system, *flags]
+        argv = [self.executable, '-p', '--model', self.spec.model, '--system-prompt', system, *flags]
         meta = dict(tool='claude', tool_version=self.tool_version, model=self.spec.model,
                     argv=argv, started_at=datetime.now(timezone.utc).isoformat(), usage=None)
         try:
             if self.tool_version is None:
-                version = self.exec_fn(['claude', '--version'], capture_output=True,
+                version = self.exec_fn([self.executable, '--version'], capture_output=True,
                                        text=True, timeout=15)
                 if version.returncode:
                     return RunResult('', meta, 'preflight: CLI version check failed')
@@ -128,8 +130,9 @@ CODEX_NO_TOOLS_NOTE = ('Do not run commands, read files, or use any tool. '
 
 
 class CodexCliRunner:
-    def __init__(self, spec: ReviewerSpec, exec_fn=subprocess.run, *, timeout: float = 900):
-        self.spec, self.exec_fn, self.timeout = spec, exec_fn, timeout
+    def __init__(self, spec: ReviewerSpec, exec_fn=subprocess.run, *, timeout: float = 900,
+                 executable: str = 'codex'):
+        self.spec, self.exec_fn, self.timeout, self.executable = spec, exec_fn, timeout, executable
         self.tool_version = None
 
     def run(self, system, user, workdir, allow_read_tools):
@@ -142,7 +145,7 @@ class CodexCliRunner:
 
     def _run(self, system, user, workdir, allow_read_tools):
         flags = CODEX_AGENT_READONLY if allow_read_tools else CODEX_DIFF_ONLY
-        argv = ['codex', '--no-daemon', 'exec', '--model', self.spec.model,
+        argv = [self.executable, '--no-daemon', 'exec', '--model', self.spec.model,
                 *flags, *CODEX_JSON_OUTPUT, '-']
         meta = dict(tool='codex', tool_version=self.tool_version, model=self.spec.model,
                     argv=argv, started_at=datetime.now(timezone.utc).isoformat(), usage=None)
@@ -157,7 +160,7 @@ class CodexCliRunner:
             prompt += '\n\n' + CODEX_NO_TOOLS_NOTE
         try:
             if self.tool_version is None:
-                version = self.exec_fn(['codex', '--version'], capture_output=True,
+                version = self.exec_fn([self.executable, '--version'], capture_output=True,
                                        text=True, timeout=15)
                 if version.returncode:
                     return RunResult('', meta, 'preflight: CLI version check failed')
@@ -241,14 +244,26 @@ class DeepSeekApiRunner(OpenAIApiRunner):
     tool = 'deepseek_api'
 
 
+def _cli_path(name: str, env_var: str) -> str:
+    """Resolve a CLI binary; Windows .cmd/.bat shims would mangle multi-line arguments."""
+    override = os.environ.get(env_var, '').strip()
+    if override:
+        return override
+    found = shutil.which(name) or name
+    if found.lower().endswith(('.cmd', '.bat')):
+        raise ValueError(f'{name} resolves to a {Path(found).suffix} shim ({found}); '
+                         f'set {env_var} to the real executable')
+    return found
+
+
 def make_runner(name: str, settings: Settings) -> Runner:
     spec = settings.reviewers[name]
     if not spec.model.strip():
         raise ValueError(f'Explicit model required for reviewer {name}')
     if spec.backend == 'claude_cli':
-        return ClaudeCliRunner(spec)
+        return ClaudeCliRunner(spec, executable=_cli_path('claude', 'C3_CLAUDE_BIN'))
     if spec.backend == 'codex_cli':
-        return CodexCliRunner(spec)
+        return CodexCliRunner(spec, executable=_cli_path('codex', 'C3_CODEX_BIN'))
     if spec.backend == 'deepseek_api':
         return DeepSeekApiRunner(spec, settings.deepseek_api_key)
     if spec.backend == 'openai_api':
