@@ -19,6 +19,7 @@ CLAUDE_AGENT_READONLY = [
     '--allowedTools', 'Read,Glob,Grep',
 ]
 CLAUDE_JSON_OUTPUT = ['--output-format', 'json']
+CLAUDE_STREAM_OUTPUT = ['--output-format', 'stream-json', '--verbose']
 CODEX_AGENT_READONLY = [
     '--ignore-user-config', '--ignore-rules', '--ephemeral',
     '--sandbox', 'read-only', '-c', 'approval_policy="never"',
@@ -27,4 +28,4 @@ CODEX_AGENT_READONLY = [
     '--disable', 'apps', '--disable', 'plugins', '--disable', 'remote_plugin',
 ]
 CODEX_JSON_OUTPUT = ['--json', '--color', 'never']
-CODEX_DIFF_ONLY = list(CODEX_AGENT_READONLY)
+CODEX_DIFF_ONLY = [*CODEX_AGENT_READONLY, '--skip-git-repo-check']

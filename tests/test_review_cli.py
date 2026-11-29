@@ -198,3 +198,23 @@ def test_review_cli_codex_diff_records_diff_flags(tmp_path, monkeypatch):
     record = json.loads((tmp_path / "reviews/D1/gpt/diff/run1/org__example#1.json").read_text())
     assert record["fingerprint_input"]["flags"] == CODEX_DIFF_ONLY + CODEX_JSON_OUTPUT
     assert CODEX_DIFF_ONLY
+
+
+def test_review_cli_logs_rejected_tool_attempts(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("C3_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("C3_MODEL_CLAUDE", "fixture-model")
+    write_pr(tmp_path, make_pr())
+    runner = FakeRunner(RunResult("", {"tool_items": ["command_execution"]}, "tool_use: command_execution"),
+                        RunResult("[]", {}))
+    monkeypatch.setattr(cli, "make_runner", lambda *args: runner)
+
+    assert invoke() == 0
+    assert invoke() == 0
+    log = tmp_path / "reviews/D1/claude/diff/rejected_attempts.jsonl"
+    entries = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert len(entries) == 1
+    assert entries[0]["pr_id"] == "org/example#1" and entries[0]["run_idx"] == 1
+    assert entries[0]["error"] == "tool_use: command_execution"
+    record = json.loads((tmp_path / "reviews/D1/claude/diff/run1/org__example#1.json").read_text())
+    assert record["error"] is None

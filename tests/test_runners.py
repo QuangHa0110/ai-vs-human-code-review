@@ -305,3 +305,63 @@ def test_claude_flags_only_use_supported_options():
         assert "--restricted" not in flags
         assert "--permission-prompts" not in flags
         assert flags[flags.index("--tools") + 1] in {"", "Read,Glob,Grep"}
+
+
+def test_codex_diff_only_skips_git_repo_check(tmp_path):
+    seen = {}
+    assert _codex_diff(_final(), tmp_path, seen).error is None
+    assert '--skip-git-repo-check' in seen['argv']
+    from c3.cli_flags import CODEX_AGENT_READONLY
+    assert '--skip-git-repo-check' not in CODEX_AGENT_READONLY
+
+
+def test_codex_diff_only_inspects_item_updated(tmp_path):
+    result = _codex_diff(_final({'type': 'item.updated', 'item': {'type': 'command_execution'}}), tmp_path)
+    assert result.error == 'tool_use: command_execution'
+
+
+def test_codex_diff_only_rejects_unknown_event_type(tmp_path):
+    result = _codex_diff(_final({'type': 'exec_command_begin', 'command': 'cat x'}), tmp_path)
+    assert result.error == 'tool_use: event:exec_command_begin'
+
+
+def _claude_stream(*blocks):
+    events = [{'type': 'system', 'subtype': 'init'}]
+    for block in blocks:
+        events.append({'type': 'assistant', 'message': {'content': [block]}})
+    events.append({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': '[]'})
+    def execute(argv, **kwargs):
+        if '--version' in argv:
+            return SimpleNamespace(returncode=0, stdout='2.1.195', stderr='')
+        execute.argv = argv
+        return SimpleNamespace(returncode=0, stdout='\n'.join(map(json.dumps, events)), stderr='')
+    return execute
+
+
+def _read(name, **inputs):
+    return {'type': 'tool_use', 'name': name, 'input': inputs}
+
+
+def test_claude_agent_streams_and_accepts_reads_inside_snapshot(tmp_path):
+    execute = _claude_stream(_read('Read', file_path=str(tmp_path / 'A.java')),
+                             _read('Glob', pattern='src/**/*.java'),
+                             _read('Grep', pattern='class .*', path='src'))
+    result = ClaudeCliRunner(ReviewerSpec('claude', 'claude_cli', 'pinned'), execute).run(
+        's', 'u', tmp_path, True)
+    assert result.error is None and result.text == '[]'
+    assert execute.argv[execute.argv.index('--output-format') + 1] == 'stream-json'
+    assert '--verbose' in execute.argv
+    assert result.meta['tool_calls'] == 3
+
+
+@pytest.mark.parametrize('block', [
+    _read('Read', file_path='/etc/passwd'),
+    _read('Read', file_path='../data/prs/D1/x.json'),
+    _read('Glob', pattern='../../**/*.json'),
+    _read('Grep', pattern='x', path='/'),
+    _read('Bash', command='ls'),
+])
+def test_claude_agent_rejects_tools_outside_snapshot(tmp_path, block):
+    result = ClaudeCliRunner(ReviewerSpec('claude', 'claude_cli', 'pinned'), _claude_stream(block)).run(
+        's', 'u', tmp_path, True)
+    assert result.error == 'tool_use: outside_snapshot'

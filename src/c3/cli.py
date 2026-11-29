@@ -2,7 +2,7 @@
 
 import argparse
 from collections import Counter
-from datetime import date
+from datetime import date, datetime, timezone
 from hashlib import sha256
 import json
 import os
@@ -23,7 +23,7 @@ from c3.annotation import (NOISE_CAUSES, assign_raters, calibration_items,
 from c3.classify import classify_references, keep_actionable
 from c3.checkout import prepare_checkout
 from c3.cli_flags import (
-    CLAUDE_AGENT_READONLY, CLAUDE_DIFF_ONLY, CLAUDE_JSON_OUTPUT,
+    CLAUDE_AGENT_READONLY, CLAUDE_DIFF_ONLY, CLAUDE_JSON_OUTPUT, CLAUDE_STREAM_OUTPUT,
     CODEX_AGENT_READONLY, CODEX_DIFF_ONLY, CODEX_JSON_OUTPUT,
 )
 from c3.config import load_settings
@@ -400,6 +400,16 @@ def _valid_review_record(record: object, pr: PullRequest, reviewer: str,
     return True
 
 
+def _log_rejected_attempt(log: Path, pr_id: str, run_idx: int, result) -> None:
+    """Append a tool-use rejection so re-runs cannot erase it from the record."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    entry = {"pr_id": pr_id, "run_idx": run_idx, "error": result.error,
+             "tool_items": result.meta.get("tool_items"), "tool_calls": result.meta.get("tool_calls"),
+             "logged_at": datetime.now(timezone.utc).isoformat()}
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
 def _review(args: argparse.Namespace) -> int:
     if args.runs < 1:
         raise ValueError("--runs must be positive")
@@ -419,7 +429,8 @@ def _review(args: argparse.Namespace) -> int:
     cache = CachedRunner(runner, settings.results_dir / "review-cache", "review")
     output = settings.data_dir / "reviews" / args.dataset / args.reviewer / args.mode
     if type(runner).__name__ == "ClaudeCliRunner":
-        flags = (CLAUDE_AGENT_READONLY if args.mode == "agent" else CLAUDE_DIFF_ONLY) + CLAUDE_JSON_OUTPUT
+        flags = (CLAUDE_AGENT_READONLY + CLAUDE_STREAM_OUTPUT if args.mode == "agent"
+                 else CLAUDE_DIFF_ONLY + CLAUDE_JSON_OUTPUT)
     elif type(runner).__name__ == "CodexCliRunner":
         flags = (CODEX_AGENT_READONLY if args.mode == "agent" else CODEX_DIFF_ONLY) + CODEX_JSON_OUTPUT
     else:
@@ -460,6 +471,8 @@ def _review(args: argparse.Namespace) -> int:
                     workdir = prepare_checkout(f"https://github.com/{pr.repo}.git", pr.review_sha,
                                                Path(temp_root) / f"agent-{identity}-{run_idx}")
                 result = run_review(cache, pr, args.reviewer, args.mode, run_idx, workdir)
+                if isinstance(result.error, str) and result.error.startswith("tool_use"):
+                    _log_rejected_attempt(output / "rejected_attempts.jsonl", pr.pr_id, run_idx, result)
                 record = asdict(result)
                 record.update(fingerprint=fingerprint, fingerprint_input=fingerprint_input,
                               source=str(source))

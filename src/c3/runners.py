@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Protocol
 
 from c3.cli_flags import (
-    CLAUDE_DIFF_ONLY, CLAUDE_AGENT_READONLY, CLAUDE_JSON_OUTPUT,
+    CLAUDE_DIFF_ONLY, CLAUDE_AGENT_READONLY, CLAUDE_JSON_OUTPUT, CLAUDE_STREAM_OUTPUT,
     CODEX_AGENT_READONLY, CODEX_DIFF_ONLY, CODEX_JSON_OUTPUT,
 )
 from c3.config import ReviewerSpec, Settings
@@ -32,15 +32,48 @@ class Runner(Protocol):
             allow_read_tools: bool) -> RunResult: ...
 
 
+CLAUDE_READ_TOOLS = frozenset({'Read', 'Glob', 'Grep'})
+
+
+def _claude_tool_calls(events: list[dict]) -> list[dict]:
+    calls = []
+    for event in events:
+        if event.get('type') != 'assistant':
+            continue
+        for block in (event.get('message') or {}).get('content') or []:
+            if isinstance(block, dict) and block.get('type') == 'tool_use':
+                calls.append(block)
+    return calls
+
+
+def _outside_snapshot(call: dict, workdir: Path) -> bool:
+    """True when a tool call is not a read-only tool or points outside ``workdir``."""
+    if call.get('name') not in CLAUDE_READ_TOOLS:
+        return True
+    inputs = call.get('input') or {}
+    keys = ['file_path', 'path'] + (['pattern'] if call.get('name') == 'Glob' else [])
+    root = workdir.resolve()
+    for key in keys:
+        value = inputs.get(key)
+        if not isinstance(value, str) or not value:
+            continue
+        target = Path(value)
+        if not target.is_absolute():
+            target = root / target
+        if not target.resolve().is_relative_to(root):
+            return True
+    return False
+
+
 class ClaudeCliRunner:
     def __init__(self, spec: ReviewerSpec, exec_fn=subprocess.run, *, timeout: float = 300):
         self.spec, self.exec_fn, self.timeout = spec, exec_fn, timeout
         self.tool_version = None
 
     def run(self, system, user, workdir, allow_read_tools):
-        flags = CLAUDE_AGENT_READONLY if allow_read_tools else CLAUDE_DIFF_ONLY
-        argv = ['claude', '-p', '--model', self.spec.model, '--system-prompt', system,
-                *flags, *CLAUDE_JSON_OUTPUT]
+        flags = (CLAUDE_AGENT_READONLY + CLAUDE_STREAM_OUTPUT if allow_read_tools
+                 else CLAUDE_DIFF_ONLY + CLAUDE_JSON_OUTPUT)
+        argv = ['claude', '-p', '--model', self.spec.model, '--system-prompt', system, *flags]
         meta = dict(tool='claude', tool_version=self.tool_version, model=self.spec.model,
                     argv=argv, started_at=datetime.now(timezone.utc).isoformat(), usage=None)
         try:
@@ -56,7 +89,17 @@ class ClaudeCliRunner:
             meta.update(exit_code=result.returncode, stderr=result.stderr, stdout=result.stdout)
             if result.returncode:
                 return RunResult('', meta, f'cli_failure: exit {result.returncode}')
-            envelope = json.loads(result.stdout)
+            if allow_read_tools:
+                events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+                if not all(isinstance(event, dict) for event in events):
+                    raise ValueError('Expected stream-json event objects')
+                calls = _claude_tool_calls(events)
+                meta['tool_calls'] = len(calls)
+                if any(_outside_snapshot(call, Path(workdir)) for call in calls):
+                    return RunResult('', meta, 'tool_use: outside_snapshot')
+                envelope = next((e for e in reversed(events) if e.get('type') == 'result'), None)
+            else:
+                envelope = json.loads(result.stdout)
             if not isinstance(envelope, dict):
                 raise ValueError('Expected CLI result object')
             if envelope.get('type') != 'result':
@@ -79,6 +122,7 @@ class ClaudeCliRunner:
 
 
 CODEX_ALLOWED_ITEM_TYPES = frozenset({'agent_message', 'reasoning', 'todo_list'})
+CODEX_KNOWN_EVENT_TYPES = frozenset({'thread.started', 'turn.started', 'turn.completed'})
 CODEX_NO_TOOLS_NOTE = ('Do not run commands, read files, or use any tool. '
                        'Everything you need is in this message.')
 
@@ -129,7 +173,10 @@ class CodexCliRunner:
                 event = json.loads(line)
                 if event.get('type') in {'error', 'turn.failed'}:
                     return RunResult('', meta, 'cli_failure: error event')
-                if event.get('type') in {'item.started', 'item.completed'}:
+                kind = str(event.get('type'))
+                if not kind.startswith('item.') and kind not in CODEX_KNOWN_EVENT_TYPES:
+                    tool_items.add(f'event:{kind}')
+                if kind.startswith('item.'):
                     item = event.get('item', {})
                     if item.get('type') not in CODEX_ALLOWED_ITEM_TYPES:
                         tool_items.add(str(item.get('type')))

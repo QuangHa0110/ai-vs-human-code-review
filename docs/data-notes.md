@@ -131,8 +131,10 @@ Diff mode supplies `--tools ""`. Agent mode exposes and allows only
 Claude Code 2.1.195 rejects them; tool access is still limited by `--tools`. Local help describes safe mode as disabling personal
 customizations, including CLAUDE.md, skills, plugins, hooks and MCP servers;
 managed policy and managed-plugin hooks may still apply. Without `--restricted`, Claude's read-only file
-tools are not confined to the snapshot directory; agent-mode logs must be checked
-in the pilot. This is not an independently verified OS
+tools are not confined by the CLI, so agent mode uses `--output-format stream-json
+--verbose` and rejects an attempt (`tool_use: outside_snapshot`) when any tool call
+is not Read/Glob/Grep or names a `file_path`, `path` or Glob `pattern` outside the
+snapshot. This is not an independently verified OS
 filesystem sandbox. `--bare` is deliberately avoided because help says it does
 not use subscription OAuth/keychain authentication.
 
@@ -147,8 +149,12 @@ verified after the fact: the runner uses the same isolation flags as agent mode,
 runs in a new empty temporary directory, appends an instruction not to use tools,
 and inspects the JSONL event log. Any `item.started`/`item.completed` item whose
 type is not `agent_message`, `reasoning` or `todo_list` makes the attempt invalid
-(`tool_use: <types>`); it is never cached, and re-running the same `c3 review`
-command retries it. Kept attempts therefore have log evidence that GPT saw only
+(`tool_use: <types>`), and so does any non-`item.*` event outside
+`thread.started`, `turn.started`, `turn.completed`. Diff mode adds
+`--skip-git-repo-check` because the empty directory is not a Git repository.
+Rejected attempts are never cached, are appended to
+`reviews/<dataset>/<reviewer>/<mode>/rejected_attempts.jsonl`, and re-running the
+same `c3 review` command retries them. Kept attempts therefore have log evidence that GPT saw only
 the diff. The share of rejected attempts is reported.
 
 Claude JSON is a result envelope; the runner extracts `structured_output` or
