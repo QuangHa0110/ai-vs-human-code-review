@@ -607,6 +607,10 @@ def _judge(args: argparse.Namespace) -> int:
         system, user = build_judge_prompt(pr, review)
         if review.comments and runner is None:
             runner = make_runner(args.judge, settings)
+            # Fix tool_version before any fingerprint, so resumed runs match saved ones.
+            if (type(runner).__name__ in {"ClaudeCliRunner", "CodexCliRunner"}
+                    and not _probe_review_version(runner)):
+                raise ValueError(f"Cannot establish {args.judge} CLI version; judge preflight failed")
         fingerprint_input = {"dataset": args.dataset, "pr_id": pr.pr_id, "reviewer": args.reviewer,
                              "mode": args.mode, "run_idx": args.run_idx, "judge": args.judge,
                              "backend": spec.backend, "model": spec.model,

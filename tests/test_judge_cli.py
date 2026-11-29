@@ -187,3 +187,29 @@ def test_judge_cli_failure_aborts_without_empty_judgment(tmp_path, monkeypatch, 
     assert invoke() == 1
     assert "judge runner failed" in capsys.readouterr().err
     assert not (tmp_path / "judgments/D1/claude/reviewer/diff/run1/org__example#1.json").exists()
+
+
+class ClaudeCliRunner:
+    """Mimics the real CLI runner: tool_version is only known after a probe or a run."""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.tool_version = None
+        self.exec_fn = lambda argv, **kwargs: type("Done", (), {"returncode": 0, "stdout": "9.9.9\n"})()
+
+    def run(self, system, user, workdir, allow_read_tools):
+        self.tool_version = "9.9.9"
+        return self.responses.pop(0)
+
+
+def test_judge_cli_resumes_after_a_failed_pr_with_a_fresh_cli_runner(tmp_path, monkeypatch):
+    prs = [make_pr(1), make_pr(2), make_pr(3)]
+    runners = iter([ClaudeCliRunner(RunResult('[["ref1",0]]', {}), RunResult('[["ref1",0]]', {}),
+                                    RunResult("", {}, "boom")),
+                    ClaudeCliRunner(RunResult('[["ref1",0]]', {}))])
+    setup(tmp_path, monkeypatch, prs, None)
+    monkeypatch.setattr(cli, "make_runner", lambda *args: next(runners))
+
+    assert invoke() == 1
+    assert invoke() == 0
+    assert (tmp_path / "judgments/D1/claude/reviewer/diff/run1/org__example#3.json").exists()
