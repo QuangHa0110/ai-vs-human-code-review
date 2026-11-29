@@ -24,3 +24,11 @@ Revision HuggingFace: `b87f5797aef3ed2c3153bb1304ea4d801d36ba6e`.
 - Nhãn chuẩn nằm tại `dataset/annotations/{task_id}_human.json`: object có `substantive_comment_ids`, `comments`; comment có `comment_id`, `body`, `file`, `line`, `is_in_diff`, `is_initiating_comment`, `is_reply`.
 - [Nessie](https://huggingface.co/datasets/foundry-ai/swe-prbench/resolve/b87f5797aef3ed2c3153bb1304ea4d801d36ba6e/dataset/annotations/nessie__11676_human.json) có nhận xét ngoài diff và nhận xét line=null; adapter cần quy tắc rõ cho chúng.
 - Không coi raw `human_review_comments` (có reply, schema path/diffHunk/replyTo) là toàn bộ nhãn substantive đã xác minh.
+
+## Đợt chạy 05/12 — số liệu nạp thật (2026-11-29)
+
+**D1 (AACR-Bench v1, commit `07ba1b3`).** Test đối chiếu với nguồn thật đạt: 30 PR Java; positive 61 người / 152 AI; negative 16 người / 43 AI.
+Khi lấy diff tại `source_commit...target_commit`, **5 PR keycloak** không còn commit được review trên GitHub (404/422, nhiều khả năng do force-push trên fork): keycloak#41672, #37465, #35645, #36457, #37504. Không có diff nào khác tránh được rò rỉ (diff cuối của PR chứa cả phần sửa sau review), nên 5 PR này bị loại và ghi trong `unavailable_prs` của manifest.
+**D1 dùng trong thực nghiệm: 25 PR, 4 repo; positive 48 người / 110 AI (158 vấn đề hợp lệ); negative 10 người / 28 AI.**
+
+**D3 (SWE-PRBench, revision `b87f579`).** Tập đánh giá `eval_100.json` chỉ có **3 PR Java** (Python 67, Go 13, JavaScript 10, TypeScript 7). D3 = 3 PR Java + 12 PR Python lấy mẫu với seed `20261121` = **15 PR**. Dùng để hiệu chỉnh pipeline, không để kết luận riêng về Java.
