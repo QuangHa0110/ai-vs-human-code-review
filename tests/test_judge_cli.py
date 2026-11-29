@@ -181,7 +181,7 @@ def test_judge_cli_rejects_summary_identity_change_retaining_fingerprint(tmp_pat
 
 def test_judge_cli_failure_aborts_without_empty_judgment(tmp_path, monkeypatch, capsys):
     pr = make_pr()
-    runner = FakeRunner(RunResult("[]", {}, "private runner error"))
+    runner = FakeRunner(*(RunResult("[]", {}, "private runner error") for _ in range(3)))
     setup(tmp_path, monkeypatch, [pr], runner)
 
     assert invoke() == 1
@@ -205,7 +205,7 @@ class ClaudeCliRunner:
 def test_judge_cli_resumes_after_a_failed_pr_with_a_fresh_cli_runner(tmp_path, monkeypatch):
     prs = [make_pr(1), make_pr(2), make_pr(3)]
     runners = iter([ClaudeCliRunner(RunResult('[["ref1",0]]', {}), RunResult('[["ref1",0]]', {}),
-                                    RunResult("", {}, "boom")),
+                                    *(RunResult("", {}, "boom") for _ in range(3))),
                     ClaudeCliRunner(RunResult('[["ref1",0]]', {}))])
     setup(tmp_path, monkeypatch, prs, None)
     monkeypatch.setattr(cli, "make_runner", lambda *args: next(runners))

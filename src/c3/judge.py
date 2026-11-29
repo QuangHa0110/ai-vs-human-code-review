@@ -36,8 +36,11 @@ class Judgment:
 
 SYSTEM_PROMPT = """Decide which AI review comments identify the same issue as a human reference.
 Return only a JSON array of pairs. Each pair must be [ref_id, ai_index], where ai_index
-is zero-based. Use only the supplied references and comments. Return [] when none match.
-Output only the JSON array, with no explanation before or after it."""
+is zero-based. Copy each ref_id verbatim as a JSON string in straight double quotes,
+for example [["owner/repo#1:p0", 2]]. Use only the supplied references and comments.
+Return [] when none match. Output only the JSON array, with no explanation before or after it."""
+
+JUDGE_ATTEMPTS = 3
 
 
 def build_judge_prompt(pr: PullRequest, review: ReviewResult) -> tuple[str, str]:
@@ -73,10 +76,20 @@ def judge_pr(runner, pr: PullRequest, review: ReviewResult, judge: str) -> Judgm
         return Judgment(pr.pr_id, review.reviewer, review.mode, review.run_idx, judge, [], 0)
 
     system, user = build_judge_prompt(pr, review)
-    output = runner.run(system, user, None, False)
-    if output.error is not None:
-        raise ValueError("judge runner failed")
-    pairs = _parse_matches(output.text)
+    failure = None
+    for _ in range(JUDGE_ATTEMPTS):
+        output = runner.run(system, user, None, False)
+        if output.error is not None:
+            failure = ValueError("judge runner failed")
+            continue
+        try:
+            pairs = _parse_matches(output.text)
+        except ValueError as exc:
+            failure = exc
+            continue
+        break
+    else:
+        raise failure
     valid_refs = {ref.ref_id for ref in pr.references if ref.valid is True}
     matches = []
     seen = set()
