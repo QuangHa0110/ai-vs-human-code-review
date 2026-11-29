@@ -20,6 +20,7 @@ def test_analyze_smoke_handles_failed_reviews_and_unpaired_context(tmp_path, mon
                 _write_run(settings, pr, "deepseek", error="provider unavailable")
     monkeypatch.setenv("C3_DATA_DIR", str(settings.data_dir))
     monkeypatch.setenv("C3_RESULTS_DIR", str(settings.results_dir))
+    monkeypatch.setenv("C3_JUDGE_PRIMARY", "judge")
 
     assert main(["analyze"]) == 0
 
