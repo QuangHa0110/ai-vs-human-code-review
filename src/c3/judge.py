@@ -2,9 +2,9 @@
 
 import json
 import random
-import re
 from dataclasses import dataclass
 
+from c3.jsonout import final_json_array
 from c3.models import PullRequest
 from c3.review import ReviewResult
 
@@ -54,32 +54,9 @@ def build_judge_prompt(pr: PullRequest, review: ReviewResult) -> tuple[str, str]
     return SYSTEM_PROMPT, user
 
 
-def _final_array(text: str) -> object:
-    """Parse the output, or the JSON array that ends it after any reasoning."""
-    try:
-        return json.loads(text)
-    except (ValueError, TypeError):
-        pass
-    if not isinstance(text, str):
-        raise ValueError("not text")
-    body = text.strip()
-    fence = re.search(r"```(?:json)?\s*(\[.*\])\s*```\s*$", body, re.DOTALL)
-    if fence:
-        return json.loads(fence.group(1))
-    decoder = json.JSONDecoder()
-    for start in reversed([i for i, char in enumerate(body) if char == "["]):
-        try:
-            payload, end = decoder.raw_decode(body, start)
-        except ValueError:
-            continue
-        if end == len(body):
-            return payload
-    raise ValueError("no final JSON array")
-
-
 def _parse_matches(text: str) -> list[list[object]]:
     try:
-        payload = _final_array(text)
+        payload = final_json_array(text)
     except (ValueError, TypeError) as exc:
         raise ValueError("invalid judge output: expected a JSON array of pairs") from exc
     if not isinstance(payload, list) or any(

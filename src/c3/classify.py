@@ -3,6 +3,7 @@
 import json
 from copy import deepcopy
 
+from c3.jsonout import final_json_array
 from c3.models import CATEGORIES, PullRequest
 from c3.runners import Runner
 
@@ -19,7 +20,7 @@ Choose the closest category even when the comment is not actionable.
 
 Return only a JSON array, with one object per supplied reference. Each object must
 contain exactly ref_id (copied verbatim), actionable (JSON boolean), and category
-(one allowed string)."""
+(one allowed string). Output only the JSON array, with no explanation before or after it."""
 
 
 def _json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -54,7 +55,7 @@ def classify_references(runner: Runner, pr: PullRequest) -> PullRequest:
     if result.error is not None:
         raise ValueError(f"Classification runner failed: {result.error}")
     try:
-        labels = json.loads(result.text, object_pairs_hook=_json_object)
+        labels = final_json_array(result.text, object_pairs_hook=_json_object)
     except (TypeError, json.JSONDecodeError) as exc:
         raise ValueError("Invalid classification JSON") from exc
     if not isinstance(labels, list):
