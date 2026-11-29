@@ -390,3 +390,14 @@ def test_runner_uses_configured_executable(runner_type, tmp_path):
     runner_type(ReviewerSpec('x', 'claude_cli', 'pinned'), execute, executable='X:/bin/tool.exe').run(
         's', 'u', tmp_path, True)
     assert calls and all(argv[0] == 'X:/bin/tool.exe' for argv in calls)
+
+
+@pytest.mark.parametrize('runner_type', [ClaudeCliRunner, CodexCliRunner])
+def test_cli_runners_use_utf8_pipes(runner_type, tmp_path):
+    calls = []
+    def execute(argv, **kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(returncode=1, stdout='', stderr='')
+    runner_type(ReviewerSpec('x', 'claude_cli', 'pinned'), execute).run('s', 'diff → ü', tmp_path, True)
+    assert calls and all(kwargs.get('encoding') == 'utf-8' for kwargs in calls)
+    assert all(kwargs.get('errors') == 'replace' for kwargs in calls)

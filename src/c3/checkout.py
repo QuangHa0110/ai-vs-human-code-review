@@ -11,7 +11,7 @@ _SHA = re.compile(r"[0-9a-fA-F]{40}\Z")
 
 def _git(directory: Path, *args: str) -> str:
     result = subprocess.run(["git", "-C", str(directory), *args], check=True,
-                            capture_output=True, text=True, timeout=120)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     return result.stdout.strip()
 
 

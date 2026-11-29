@@ -387,7 +387,7 @@ def _probe_review_version(runner) -> str | None:
     executable = "claude" if type(runner).__name__ == "ClaudeCliRunner" else "codex"
     exec_fn = getattr(runner, "exec_fn", subprocess.run)
     try:
-        result = exec_fn([executable, "--version"], capture_output=True, text=True, timeout=15)
+        result = exec_fn([executable, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if result.returncode:

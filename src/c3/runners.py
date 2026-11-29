@@ -81,13 +81,13 @@ class ClaudeCliRunner:
         try:
             if self.tool_version is None:
                 version = self.exec_fn([self.executable, '--version'], capture_output=True,
-                                       text=True, timeout=15)
+                                       text=True, encoding='utf-8', errors='replace', timeout=15)
                 if version.returncode:
                     return RunResult('', meta, 'preflight: CLI version check failed')
                 self.tool_version = version.stdout.strip()
             meta['tool_version'] = self.tool_version
             result = self.exec_fn(argv, input=user, cwd=workdir, capture_output=True,
-                                  text=True, timeout=self.timeout)
+                                  text=True, encoding='utf-8', errors='replace', timeout=self.timeout)
             meta.update(exit_code=result.returncode, stderr=result.stderr, stdout=result.stdout)
             if result.returncode:
                 return RunResult('', meta, f'cli_failure: exit {result.returncode}')
@@ -161,13 +161,13 @@ class CodexCliRunner:
         try:
             if self.tool_version is None:
                 version = self.exec_fn([self.executable, '--version'], capture_output=True,
-                                       text=True, timeout=15)
+                                       text=True, encoding='utf-8', errors='replace', timeout=15)
                 if version.returncode:
                     return RunResult('', meta, 'preflight: CLI version check failed')
                 self.tool_version = version.stdout.strip()
             meta['tool_version'] = self.tool_version
             result = self.exec_fn(argv, input=prompt, cwd=workdir,
-                                  capture_output=True, text=True, timeout=self.timeout)
+                                  capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=self.timeout)
             meta.update(exit_code=result.returncode, stderr=result.stderr, stdout=result.stdout)
             if result.returncode:
                 return RunResult('', meta, f'cli_failure: exit {result.returncode}')
