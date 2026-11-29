@@ -98,3 +98,17 @@ def test_validation_subset_is_deterministic_and_sorted():
     assert selected == sorted(selected)
     assert selected == validation_subset(ids, 0.2, seed=19)
     assert len(selected) == 5
+
+
+@pytest.mark.parametrize("text", [
+    'Reference 1 is about docs, not tests.\n\n[["r1", 0]]',
+    'Reasoning [not json] here.\n```json\n[["r1", 0]]\n```',
+])
+def test_judge_accepts_a_final_array_after_reasoning(text):
+    result = judge_pr(FakeRunner(RunResult(text, {})), make_pr(), make_review(), "judge")
+    assert result.matches == [Match("r1", 0)]
+
+
+def test_judge_prompt_forbids_prose():
+    from c3.judge import SYSTEM_PROMPT
+    assert "no explanation" in SYSTEM_PROMPT
