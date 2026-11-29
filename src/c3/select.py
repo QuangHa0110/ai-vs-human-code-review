@@ -100,6 +100,8 @@ _JAVADOC_TAGS = frozenset({
     "inheritdoc", "interface", "link", "linkplain", "literal", "param", "return", "see", "serial",
     "serialdata", "serialfield", "since", "snippet", "throws", "value", "version",
 })
+# "@torch.no_grad()", "@pytest.fixture(...)": decorators, not mentions.
+_CODE_SUFFIX = re.compile(r"\(|\.\w")
 _ANNOTATION = re.compile(r"[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*")
 
 
@@ -121,6 +123,7 @@ def anonymize(prs: list[PullRequest], salt: str) -> tuple[list[PullRequest], dic
             logins.update(
                 match["mention"].casefold() for match in _MENTION.finditer(text)
                 if not _looks_like_annotation(match["mention"], reviewers)
+                and not _CODE_SUFFIX.match(text, match.end())
             )
 
     mapping = {
