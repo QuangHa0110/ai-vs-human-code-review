@@ -55,6 +55,7 @@ def test_agent_prompt_adds_only_agent_sentence():
     agent_system, agent_user = build_review_prompt(make_pr(), "agent")
     assert agent_user == diff_user
     assert agent_system == diff_system + "\n" + AGENT_SENTENCE
+    assert "current working directory" in AGENT_SENTENCE and "relative paths" in AGENT_SENTENCE
 
 
 def test_prompt_excludes_reference_and_pr_discussion_text():

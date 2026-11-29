@@ -12,7 +12,9 @@ Return only a JSON array. Each item must have exactly these keys: file, line, co
 Use a repository-relative file path, a positive line number or null, a concise explanation,
 and one category from: logic_bug, error_handling, performance, design_maintainability,
 testing, style_naming_docs. Return [] when there are no actionable findings."""
-AGENT_SENTENCE = "You may read files in the repository to understand the diff; do not inspect history or other commits."
+AGENT_SENTENCE = ("You may read files in the repository to understand the diff; do not inspect history or other commits. "
+                  "The repository is checked out in your current working directory: pass only relative paths "
+                  "(for example src/main/java/Foo.java) to your read tools, never absolute paths.")
 
 
 @dataclass
