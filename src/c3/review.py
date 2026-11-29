@@ -4,6 +4,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from c3.jsonout import final_json_array
 from c3.models import AiComment, CATEGORIES, PullRequest
 from c3.runners import CachedRunner
 
@@ -46,7 +47,7 @@ def _parse_comments(text: str) -> tuple[list[AiComment], int]:
         return result
 
     try:
-        payload = json.loads(text, object_pairs_hook=unique_pairs)
+        payload = final_json_array(text, object_pairs_hook=unique_pairs)
     except (ValueError, TypeError) as exc:
         raise ValueError(f"invalid JSON: {exc}") from exc
     if not isinstance(payload, list):

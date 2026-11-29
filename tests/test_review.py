@@ -127,3 +127,16 @@ def test_unknown_category_maps_to_design_and_counts(tmp_path):
     assert result.comments == [AiComment("Main.java", 22, "Issue", "design_maintainability")]
     assert result.meta["unknown_category_count"] == 1
     assert result.error is None and not result.parse_error
+
+
+@pytest.mark.parametrize("wrap", [
+    lambda body: "```json\n" + body + "\n```",
+    lambda body: "I found one issue.\n\n" + body,
+])
+def test_review_accepts_fenced_or_trailing_array(tmp_path, wrap):
+    from c3.review import run_review
+
+    body = '[{"file": "Main.java", "line": 1, "comment": "text", "category": "testing"}]'
+    result = run_review(FakeRunner(RunResult(wrap(body), {})), make_pr(), "claude", "diff", 1, tmp_path)
+    assert result.parse_error is False
+    assert [comment.comment for comment in result.comments] == ["text"]
