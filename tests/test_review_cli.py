@@ -218,3 +218,71 @@ def test_review_cli_logs_rejected_tool_attempts(tmp_path, monkeypatch):
     assert entries[0]["error"] == "tool_use: command_execution"
     record = json.loads((tmp_path / "reviews/D1/claude/diff/run1/org__example#1.json").read_text())
     assert record["error"] is None
+
+
+def test_probe_review_version_uses_configured_executable():
+    calls = []
+
+    class ClaudeCliRunner:
+        tool_version = None
+        executable = "X:/bin/claude.exe"
+
+        def exec_fn(self, argv, **kwargs):
+            calls.append(argv)
+            from types import SimpleNamespace
+            return SimpleNamespace(returncode=0, stdout="2.1.195\n", stderr="")
+
+    runner = ClaudeCliRunner()
+    runner.exec_fn = runner.exec_fn
+    assert cli._probe_review_version(runner) == "2.1.195"
+    assert calls == [["X:/bin/claude.exe", "--version"]]
+
+
+def test_review_cli_tolerates_temp_cleanup_errors(tmp_path, monkeypatch):
+    seen = []
+    real = cli.TemporaryDirectory
+
+    def recording(*args, **kwargs):
+        seen.append(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("C3_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("C3_MODEL_CLAUDE", "fixture-model")
+    write_pr(tmp_path, make_pr())
+    monkeypatch.setattr(cli, "make_runner", lambda *args: FakeRunner(RunResult("[]", {})))
+    monkeypatch.setattr(cli, "TemporaryDirectory", recording)
+    assert invoke() == 0
+    assert seen and seen[0].get("ignore_cleanup_errors") is True
+
+
+def test_review_cli_agent_removes_each_checkout_before_the_next_pr(tmp_path, monkeypatch):
+    from pathlib import Path
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("C3_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("C3_MODEL_CLAUDE", "fixture-model")
+    first, second = make_pr(number=1), make_pr(number=2, sha="c" * 40)
+    write_pr(tmp_path, first)
+    write_pr(tmp_path, second)
+    save_json({"dataset": "D1", "evaluation": {"prs": 2},
+               "selected_pr_ids": [first.pr_id, second.pr_id]},
+              tmp_path / "prs" / "D1" / "_meta.json")
+
+    def fake_checkout(url, sha, dest):
+        Path(dest).mkdir(parents=True)
+        (Path(dest) / "Main.java").write_text("class Main {}")
+        return Path(dest)
+
+    alive = []
+
+    class Runner(FakeRunner):
+        def run(self, system, user, workdir, allow_read_tools):
+            alive.append([Path(w).exists() for _, _, w, _ in self.calls])
+            return super().run(system, user, workdir, allow_read_tools)
+
+    runner = Runner()
+    monkeypatch.setattr(cli, "prepare_checkout", fake_checkout)
+    monkeypatch.setattr(cli, "make_runner", lambda *args: runner)
+    assert cli.main(["review", "--reviewer", "claude", "--mode", "agent",
+                     "--runs", "1", "--dataset", "D1"]) == 0
+    assert alive == [[], [False]]

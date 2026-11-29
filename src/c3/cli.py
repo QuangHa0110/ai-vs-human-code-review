@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 from pathlib import PurePosixPath, PureWindowsPath
 import re
+import shutil
 import sys
 import subprocess
 import tempfile
@@ -384,7 +385,8 @@ def _probe_review_version(runner) -> str | None:
         return str(version)
     if type(runner).__name__ not in {"ClaudeCliRunner", "CodexCliRunner"}:
         return None
-    executable = "claude" if type(runner).__name__ == "ClaudeCliRunner" else "codex"
+    executable = getattr(runner, "executable", None) or (
+        "claude" if type(runner).__name__ == "ClaudeCliRunner" else "codex")
     exec_fn = getattr(runner, "exec_fn", subprocess.run)
     try:
         result = exec_fn([executable, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
@@ -471,7 +473,7 @@ def _review(args: argparse.Namespace) -> int:
         flags = (CODEX_AGENT_READONLY if args.mode == "agent" else CODEX_DIFF_ONLY) + CODEX_JSON_OUTPUT
     else:
         flags = []
-    with TemporaryDirectory(prefix="c3-review-") as temp_root:
+    with TemporaryDirectory(prefix="c3-review-", ignore_cleanup_errors=True) as temp_root:
         for pr in prs:
             for run_idx in range(1, args.runs + 1):
                 path = output / f"run{run_idx}" / f"{pr.pr_id.replace('/', '__')}.json"
@@ -506,7 +508,11 @@ def _review(args: argparse.Namespace) -> int:
                     identity = sha256(pr.pr_id.encode()).hexdigest()[:16]
                     workdir = prepare_checkout(f"https://github.com/{pr.repo}.git", pr.review_sha,
                                                Path(temp_root) / f"agent-{identity}-{run_idx}")
-                result = run_review(cache, pr, args.reviewer, args.mode, run_idx, workdir)
+                try:
+                    result = run_review(cache, pr, args.reviewer, args.mode, run_idx, workdir)
+                finally:
+                    # Large Java checkouts would otherwise pile up until the command ends.
+                    shutil.rmtree(workdir, ignore_errors=True)
                 if isinstance(result.error, str) and result.error.startswith("tool_use"):
                     _log_rejected_attempt(output / "rejected_attempts.jsonl", pr.pr_id, run_idx, result)
                 record = asdict(result)
