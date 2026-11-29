@@ -148,3 +148,24 @@ def test_sample_refuses_public_private_directory_overlap(tmp_path, monkeypatch, 
     assert cli.main(["sample", "--dataset", "D1", "--reviewers", "opaque", "--raters", "one,two",
                      "--output-dir", str(output), "--private-dir", str(private)]) == 1
     assert not base.exists()
+
+
+def test_calibration_kappa_compares_returned_labels_with_expert_key(tmp_path, capsys):
+    labels, private = tmp_path / "labels", tmp_path / "private"
+    labels.mkdir()
+    private.mkdir()
+    key = {"a": "valid", "b": "noise", "c": "valid", "d": "noise"}
+    (private / "calibration-key.json").write_text(json.dumps(
+        {"items": {k: {"label": v} for k, v in key.items()}, "assignments": {}, "raters": ["one", "two"]}))
+    (labels / "rater-01.json").write_text(json.dumps({"schema": "c3-annotation-v1", "items": [], "labels": {
+        "a": {"label": "valid"}, "b": {"label": "noise"}, "c": {"label": "valid"}, "d": {"label": "noise"}}}))
+    (labels / "rater-02.json").write_text(json.dumps({"schema": "c3-annotation-v1", "items": [], "labels": {
+        "a": {"label": "valid"}, "b": {"label": "valid"}, "c": {"label": "insufficient"}}}))
+
+    assert cli.main(["calibration-kappa", "--labels-dir", str(labels), "--private-dir", str(private)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["per_rater"]["rater-01.json"] == {"n": 4, "agreement": 1.0, "kappa": 1.0, "insufficient": 0}
+    assert result["per_rater"]["rater-02.json"]["n"] == 2
+    assert result["per_rater"]["rater-02.json"]["insufficient"] == 1
+    assert result["pooled"]["n"] == 6 and result["threshold"] == 0.6
+    assert result["pooled"]["meets_threshold"] is (result["pooled"]["kappa"] >= 0.6)

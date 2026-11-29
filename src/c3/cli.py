@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 import json
+import math
 import random
 import os
 from pathlib import Path
@@ -833,6 +834,45 @@ def _calibration_set(args: argparse.Namespace) -> int:
     return 0
 
 
+CALIBRATION_KAPPA_THRESHOLD = 0.6
+
+
+def _calibration_kappa(args: argparse.Namespace) -> int:
+    """Cohen's kappa of each returned calibration file, and pooled, against the expert key."""
+    from c3.annotation import cohen_kappa
+
+    key_payload = json.loads((args.private_dir / "calibration-key.json").read_text(encoding="utf-8"))
+    expert = {item_id: entry["label"] for item_id, entry in key_payload["items"].items()}
+
+    def summary(pairs, insufficient):
+        rater, truth = [p[0] for p in pairs], [p[1] for p in pairs]
+        agreement = sum(a == b for a, b in pairs) / len(pairs) if pairs else None
+        kappa = cohen_kappa(rater, truth) if pairs else None
+        if kappa is not None and math.isnan(kappa):
+            kappa = None
+        return {"n": len(pairs), "agreement": agreement, "kappa": kappa, "insufficient": insufficient}
+
+    per_rater, pooled, pooled_insufficient = {}, [], 0
+    for path in sorted(args.labels_dir.glob("rater-*.json")):
+        labels = json.loads(path.read_text(encoding="utf-8")).get("labels") or {}
+        pairs, insufficient = [], 0
+        for item_id, value in sorted(labels.items()):
+            if item_id not in expert:
+                raise ValueError(f"{path.name}: item {item_id} is not in the calibration key")
+            if value.get("label") == "insufficient":
+                insufficient += 1
+                continue
+            pairs.append((value.get("label"), expert[item_id]))
+        per_rater[path.name] = summary(pairs, insufficient)
+        pooled.extend(pairs)
+        pooled_insufficient += insufficient
+    total = summary(pooled, pooled_insufficient)
+    total["meets_threshold"] = total["kappa"] is not None and total["kappa"] >= CALIBRATION_KAPPA_THRESHOLD
+    print(json.dumps({"per_rater": per_rater, "pooled": total, "threshold": CALIBRATION_KAPPA_THRESHOLD},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
 def _merge_annotation_labels(args: argparse.Namespace) -> int:
     private_path = args.private_dir / "annotation-key.json"
     private_payload = json.loads(private_path.read_text(encoding="utf-8"))
@@ -966,6 +1006,11 @@ def main(argv: list[str] | None = None) -> int:
     calibration.add_argument("--output-dir", type=Path, default=Path("results/calibration"))
     calibration.add_argument("--private-dir", type=Path, default=Path("results/annotation-private"))
     calibration.set_defaults(run=_calibration_set)
+    calibration_kappa = commands.add_parser(
+        "calibration-kappa", help="Cohen's kappa of returned calibration labels against the expert key")
+    calibration_kappa.add_argument("--labels-dir", type=Path, required=True)
+    calibration_kappa.add_argument("--private-dir", type=Path, default=Path("results/annotation-private"))
+    calibration_kappa.set_defaults(run=_calibration_kappa)
     merge = commands.add_parser("merge-labels", help="Merge manually supplied rater and adjudication labels")
     merge.add_argument("--labels-dir", type=Path, required=True)
     merge.add_argument("--private-dir", type=Path, default=Path("results/annotation-private"))
