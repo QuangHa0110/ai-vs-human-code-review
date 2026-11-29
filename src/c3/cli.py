@@ -2,9 +2,10 @@
 
 import argparse
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 import json
+import random
 import os
 from pathlib import Path
 from pathlib import PurePosixPath, PureWindowsPath
@@ -112,6 +113,18 @@ def _load_swepr(args: argparse.Namespace) -> int:
     return 0
 
 
+def _month_windows(since: date, until: date) -> list[tuple[date, date]]:
+    """Split [since, until] at calendar-month boundaries (GitHub search caps 1,000 hits)."""
+    windows = []
+    start = since
+    while start <= until:
+        next_month = date(start.year + start.month // 12, start.month % 12 + 1, 1)
+        end = min(until, next_month - timedelta(days=1))
+        windows.append((start, end))
+        start = next_month
+    return windows
+
+
 def _collect(args: argparse.Namespace) -> int:
     repos = sorted({repo.strip().lower() for repo in args.repos.split(",")})
     if not all(_REPO.fullmatch(repo) and repo.rsplit("/", 1)[1] not in {".", ".."} for repo in repos):
@@ -150,18 +163,27 @@ def _collect(args: argparse.Namespace) -> int:
             raise ValueError("Resume with the original C3_ANONYMIZATION_SALT or choose a new C3_DATA_DIR.")
     rejects = Counter()
     candidates = []
+    assessed_counts = Counter()
     github = GitHubClient(settings.github_token or "")
     try:
         for repo in repos:
-            seen = set()
-            for item in github.search_merged_prs(repo, cutoff.isoformat(), args.until.isoformat()):
-                number = item["number"]
-                if number in seen:
-                    continue
-                seen.add(number)
+            numbers = set()
+            for start, end in _month_windows(cutoff, args.until):
+                for item in github.search_merged_prs(repo, start.isoformat(), end.isoformat()):
+                    numbers.add(item["number"])
+            # A seeded shuffle, stopped at the first n eligible PRs, is a uniform random
+            # sample of the eligible PRs without assessing every PR in the window.
+            order = sorted(numbers)
+            random.Random(f"{settings.seed}:{repo}").shuffle(order)
+            eligible = 0
+            for number in order:
+                if eligible >= args.n_per_repo:
+                    break
+                assessed_counts[repo] += 1
                 candidate, rejection = assess_candidate(github, repo, number, cutoff.isoformat())
                 if candidate is not None:
                     candidates.append(candidate)
+                    eligible += 1
                 else:
                     rejects[rejection] += 1
     except (httpx.HTTPError, KeyError, ValueError) as exc:
@@ -197,6 +219,7 @@ def _collect(args: argparse.Namespace) -> int:
         **params,
         "salt_fingerprint": salt_fingerprint,
         "reject_counts": dict(rejects),
+        "assessed_counts": {repo: assessed_counts[repo] for repo in repos},
         "eligible_counts": {repo: eligible_counts[repo] for repo in repos},
         "selected_counts": {repo: selected_counts[repo] for repo in repos},
         "shortages": {
