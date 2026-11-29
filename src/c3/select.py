@@ -95,13 +95,33 @@ def sample_prs(
     return sorted(sampled, key=lambda pr: pr.pr_id)
 
 
+_JAVADOC_TAGS = frozenset({
+    "apinote", "author", "code", "deprecated", "exception", "implnote", "implspec",
+    "inheritdoc", "link", "linkplain", "literal", "param", "return", "see", "serial",
+    "serialdata", "serialfield", "since", "snippet", "throws", "value", "version",
+})
+_ANNOTATION = re.compile(r"[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*")
+
+
+def _looks_like_annotation(mention: str, reviewers: set[str]) -> bool:
+    """Java annotations (@Nullable) and Javadoc tags (@param) are not GitHub mentions."""
+    if mention.casefold() in reviewers:
+        return False
+    return bool(_ANNOTATION.fullmatch(mention)) or mention.casefold() in _JAVADOC_TAGS
+
+
 def anonymize(prs: list[PullRequest], salt: str) -> tuple[list[PullRequest], dict[str, str]]:
     """Return new records and an in-memory mapping of logins to pseudonyms."""
-    logins = set()
+    reviewers = set()
     for pr in prs:
-        logins.update(getattr(pr, "_reviewer_logins", ()))
+        reviewers.update(login.casefold() for login in getattr(pr, "_reviewer_logins", ()))
+    logins = set(reviewers)
+    for pr in prs:
         for text in (pr.title, pr.body, *(ref.text for ref in pr.references)):
-            logins.update(match["mention"].casefold() for match in _MENTION.finditer(text))
+            logins.update(
+                match["mention"].casefold() for match in _MENTION.finditer(text)
+                if not _looks_like_annotation(match["mention"], reviewers)
+            )
 
     mapping = {
         login: "reviewer_" + sha256((salt + "\0" + login).encode()).hexdigest()[:8]
@@ -113,14 +133,18 @@ def anonymize(prs: list[PullRequest], salt: str) -> tuple[list[PullRequest], dic
             for pr in prs
         ], mapping
 
-    alternatives = "|".join(re.escape(name) for name in sorted(mapping, key=lambda name: (-len(name), name)))
-    identities = re.compile(
-        rf"{_MENTION.pattern}|(?<![A-Za-z0-9-])(?P<login>(?ai:{alternatives}))(?![A-Za-z0-9-])"
-    )
+    # Bare words are replaced only for known reviewer/author logins; a login seen
+    # only as an @mention could be an ordinary word (e.g. a Java annotation name).
+    pattern = _MENTION.pattern
+    if reviewers:
+        alternatives = "|".join(re.escape(name) for name in sorted(reviewers, key=lambda name: (-len(name), name)))
+        pattern += rf"|(?<![A-Za-z0-9-])(?P<login>(?ai:{alternatives}))(?![A-Za-z0-9-])"
+    identities = re.compile(pattern)
 
     def pseudonym(match: re.Match[str]) -> str:
         if match["mention"]:
-            return "@" + mapping[match["mention"].casefold()]
+            pseudo = mapping.get(match["mention"].casefold())
+            return "@" + pseudo if pseudo else match[0]
         return mapping[match["login"].casefold()]
 
     def redact(text: str) -> str:
