@@ -201,7 +201,7 @@ def test_anonymize_keeps_java_annotations_and_plain_words():
     pr = PullRequest("o/r#1", "D2", "o/r", 1, "t", "b", "a" * 40, "b" * 40, "diff", [
         Reference("r1", "A.java", 1,
                   "Should this be @Nullable? The nullable column needs @Override and "
-                  "@SuppressWarnings(\"unchecked\"). @param x must not return null. cc @alice, thanks bob", "human", True),
+                  "@SuppressWarnings(\"unchecked\"). @param x must not return null. public @interface Foo {}. cc @alice, thanks bob", "human", True),
     ])
     pr._reviewer_logins = {"bob"}
     [out], mapping = anonymize([pr], "salt")
@@ -209,5 +209,5 @@ def test_anonymize_keeps_java_annotations_and_plain_words():
     assert "@Nullable" in text and "The nullable column" in text
     assert "@Override" in text and '@SuppressWarnings("unchecked")' in text
     assert "@alice" not in text and "@reviewer_" in text
-    assert "bob" not in text and "@param x must not return null" in text
+    assert "bob" not in text and "@param x must not return null" in text and "public @interface Foo" in text
     assert set(mapping) == {"alice", "bob"}

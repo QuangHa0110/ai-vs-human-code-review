@@ -97,7 +97,7 @@ def sample_prs(
 
 _JAVADOC_TAGS = frozenset({
     "apinote", "author", "code", "deprecated", "exception", "implnote", "implspec",
-    "inheritdoc", "link", "linkplain", "literal", "param", "return", "see", "serial",
+    "inheritdoc", "interface", "link", "linkplain", "literal", "param", "return", "see", "serial",
     "serialdata", "serialfield", "since", "snippet", "throws", "value", "version",
 })
 _ANNOTATION = re.compile(r"[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*")
