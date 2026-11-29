@@ -97,7 +97,9 @@ class ClaudeCliRunner:
                     raise ValueError('Expected stream-json event objects')
                 calls = _claude_tool_calls(events)
                 meta['tool_calls'] = len(calls)
-                if any(_outside_snapshot(call, Path(workdir)) for call in calls):
+                rejected = [call for call in calls if _outside_snapshot(call, Path(workdir))]
+                if rejected:
+                    meta['rejected_tool_calls'] = rejected
                     return RunResult('', meta, 'tool_use: outside_snapshot')
                 envelope = next((e for e in reversed(events) if e.get('type') == 'result'), None)
             else:

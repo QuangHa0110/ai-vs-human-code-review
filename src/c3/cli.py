@@ -443,6 +443,7 @@ def _log_rejected_attempt(log: Path, pr_id: str, run_idx: int, result) -> None:
     log.parent.mkdir(parents=True, exist_ok=True)
     entry = {"pr_id": pr_id, "run_idx": run_idx, "error": result.error,
              "tool_items": result.meta.get("tool_items"), "tool_calls": result.meta.get("tool_calls"),
+             "rejected_tool_calls": result.meta.get("rejected_tool_calls"),
              "logged_at": datetime.now(timezone.utc).isoformat()}
     with log.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry, ensure_ascii=False) + "\n")

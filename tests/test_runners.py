@@ -365,6 +365,7 @@ def test_claude_agent_rejects_tools_outside_snapshot(tmp_path, block):
     result = ClaudeCliRunner(ReviewerSpec('claude', 'claude_cli', 'pinned'), _claude_stream(block)).run(
         's', 'u', tmp_path, True)
     assert result.error == 'tool_use: outside_snapshot'
+    assert result.meta['rejected_tool_calls'] == [block]
 
 
 def test_cli_path_uses_env_override(monkeypatch):
