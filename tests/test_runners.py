@@ -225,3 +225,11 @@ def test_cache_records_identity_and_skips_mismatched_versions(tmp_path):
     assert result.meta['cache_context']['run_idx'] == 2
     assert result.meta['cache_skipped']
     assert not list(tmp_path.glob('*.json'))
+
+
+def test_claude_flags_only_use_supported_options():
+    from c3.cli_flags import CLAUDE_DIFF_ONLY, CLAUDE_AGENT_READONLY
+    for flags in (CLAUDE_DIFF_ONLY, CLAUDE_AGENT_READONLY):
+        assert "--restricted" not in flags
+        assert "--permission-prompts" not in flags
+        assert flags[flags.index("--tools") + 1] in {"", "Read,Glob,Grep"}

@@ -1,14 +1,16 @@
-"""Flags verified against Claude Code 2.1.330 and codex-cli 0.166.0 help.
+"""Flags verified against Claude Code 2.1.195 and 2.1.330, codex-cli 0.166.0 and 0.172.0 help.
+
+``--restricted`` and ``--permission-prompts`` are not used: Claude Code 2.1.195
+does not accept them. Read-only tools stay enforced by ``--tools``/``--allowedTools``.
 
 Enforcement smoke tests with model inference remain pending. Codex does not
 have a verified all-tools-off mode; its diff-only runner fails preflight.
 """
 
 _CLAUDE_CLEAN = [
-    '--safe-mode', '--restricted', '--setting-sources', '',
+    '--safe-mode', '--setting-sources', '',
     '--strict-mcp-config', '--no-chrome', '--no-session-persistence',
     '--disable-slash-commands', '--permission-mode', 'dontAsk',
-    '--permission-prompts', 'none',
 ]
 CLAUDE_DIFF_ONLY = [*_CLAUDE_CLEAN, '--tools', '']
 CLAUDE_AGENT_READONLY = [

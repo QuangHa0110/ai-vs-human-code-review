@@ -125,9 +125,10 @@ construction and response handling only. No API keys or credentials were read.
 Claude uses print mode, an explicit model and system prompt, and JSON output.
 Diff mode supplies `--tools ""`. Agent mode exposes and allows only
 `Read,Glob,Grep`, with the supplied snapshot as cwd. Shared flags use
-`--safe-mode --restricted --setting-sources "" --strict-mcp-config --no-chrome
---no-session-persistence --disable-slash-commands --permission-mode dontAsk
---permission-prompts none`. Local help describes safe mode as disabling personal
+`--safe-mode --setting-sources "" --strict-mcp-config --no-chrome
+--no-session-persistence --disable-slash-commands --permission-mode dontAsk`.
+`--restricted` and `--permission-prompts none` were dropped on 2026-11-29 because
+Claude Code 2.1.195 rejects them; tool access is still limited by `--tools`. Local help describes safe mode as disabling personal
 customizations, including CLAUDE.md, skills, plugins, hooks and MCP servers;
 managed policy and managed-plugin hooks may still apply. Restricted mode confines
 file tools to working directories. This is not an independently verified OS
