@@ -52,3 +52,14 @@ Primary judge: Claude. Claude agent made 34 read-only tool calls (Read/Glob/Grep
 ## Prompt freeze
 
 After the fixes above, the prompts in `src/c3/review.py`, `src/c3/judge.py` and `src/c3/classify.py` were frozen at tag `prompt-freeze-1205`. The main run uses only this tag.
+
+## Main run (2026-11-29..30)
+
+- **Reviews:** every configuration finished with 0 run errors and 0 parse errors in the final artifacts.
+  - D1 Claude diff had 1 rejected attempt and D1 Claude agent had 2 (tool calls `Write` and a non-read tool). A rerun of the same command succeeded.
+  - Claude agent made 75 read-only tool calls on D1 and 256 on D2, all inside the snapshot.
+- **Judging:** the Claude judge returned "judge runner failed" three times in a row on D1 GPT diff. The catch-up script resumed it. After that the judge prompt was tightened (verbatim straight-quoted `ref_id`) and `judge_pr` retries up to 3 times. **The judge prompt therefore differs from the one used in the pilot**; the reviewer prompt did not change. Tag `prompt-freeze-1205` points at the judge-retry commit.
+- **Codex event log.** Codex CLI 0.172 `--json` printed only `agent_message` items, never `command_execution`, even in agent mode. Yet GPT agent used a median of 86,368 input tokens against 21,603 in diff-only (more than 2× in 40 of 56 D2 PRs), so it did read files without logging them.
+  - The outside-snapshot check cannot be verified for GPT agent from the log. The working directory is the snapshot itself, so a read outside it is unlikely.
+  - GPT diff-only ran in an empty temporary directory. Its input tokens minus diff characters/3.6 stay between 13.4k and 17.7k across PRs, which is consistent with no file reads.
+- **Run variability:** GPT runs 2–3 are real reruns, not cache copies (started 1.5 h later, different raw output on all 25 D1 PRs), even though GPT's recall did not change across runs.
