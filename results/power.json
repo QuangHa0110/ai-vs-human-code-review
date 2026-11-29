@@ -1,0 +1,15 @@
+{
+  "pilot": {
+    "p_discordant": 0.167,
+    "refs_per_pr": 2.25,
+    "design_effect": 1.5
+  },
+  "assumptions": {
+    "alpha": 0.016666666666666666,
+    "delta": 0.1,
+    "power": 0.8,
+    "multiplicity": "Bonferroni alpha=0.05/3 for three pairwise comparisons"
+  },
+  "n_refs": 173,
+  "n_prs": 116
+}
