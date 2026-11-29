@@ -344,3 +344,22 @@ def test_rq6_noise_uses_paired_pr_deltas_and_seeded_pr_bootstrap(tmp_path):
     assert first["noise_delta_ci_low"] == second["noise_delta_ci_low"]
     assert first["noise_delta_ci_high"] == second["noise_delta_ci_high"]
 
+
+
+def test_analyze_two_reviewers_single_pair(tmp_path):
+    settings = Settings(data_dir=tmp_path / "data", results_dir=tmp_path / "results")
+    for number in range(1, 5):
+        pr = _pr("D1", number)
+        _write_run(settings, pr, "claude", hit=number % 2 == 0)
+        _write_run(settings, pr, "gpt", hit=number <= 2)
+
+    outputs = analyze(settings)
+
+    rows = [row for row in _rows(outputs["rq3_pairwise"])
+            if row["dataset"] == "D1" and row["mode"] == "diff"]
+    assert sorted(row["primary"] for row in rows) == [
+        "exploratory_reference_mcnemar", "pr_cluster_permutation"]
+    assert all({row["reviewer_a"], row["reviewer_b"]} == {"claude", "gpt"} for row in rows)
+    assert all(row["p_value"] != "" for row in rows)
+    mcnemar = next(row for row in rows if row["primary"] == "exploratory_reference_mcnemar")
+    assert mcnemar["p_holm"] == mcnemar["p_value"]
