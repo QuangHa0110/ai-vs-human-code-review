@@ -2,9 +2,18 @@
 
 C3 đo mức độ Claude và GPT phát hiện lại các vấn đề đã được ghi nhận khi review pull request. **Mỗi thành viên tự chạy trọn đợt thực nghiệm trên cả D1, D2 và D3**, từ review đến chấm bằng mô hình và phân tích. Cả nhóm dùng chung bản mã và dữ liệu đầu vào. Mỗi người lưu kết quả riêng để đối chiếu giữa các đợt chạy. Hướng dẫn dùng PowerShell trên Windows, từ thư mục gốc của repo.
 
+**Phạm vi đợt này.** RQ2 đo tỷ lệ góp ý AI không khớp với tập vấn đề tham chiếu. Quy trình kết thúc sau khi mỗi người chạy `analyze` và nộp kết quả. Nhiễu thật, vấn đề hợp lệ bị người review bỏ sót và precision hiệu chỉnh được ghi là **chưa đánh giá** vì đợt này không có bước chấm tay.
+
 ## 1. Nhận mã và dữ liệu chung
 
-Người điều phối gửi URL repo nội bộ, commit, mã thành viên (`r1` đến `r5`) và một gói ZIP đầu vào có SHA-256. Nếu commit thực nghiệm chưa có trên remote, người điều phối cung cấp riêng bản checkout hoặc Git bundle nội bộ chứa commit đó. Nhánh `docs/c3-experiment-guide` dùng để đọc và góp ý hướng dẫn. Gói dữ liệu giữ nguyên cây thư mục bên dưới, gồm toàn bộ JSON và `_meta.json` của từng bộ. D2 cần cả dữ liệu thu thập lẫn dữ liệu đã phân loại.
+Người điều phối gửi URL repo, mã thành viên (`r1` đến `r5`) và hai đầu vào dùng chung:
+
+| Đầu vào | Người điều phối chuẩn bị | Thành viên sử dụng |
+|---|---|---|
+| **Mã thực nghiệm** | Commit `33471bd` và `c3-experiment.bundle` nếu commit chưa có trên GitHub | Clone repo rồi lấy đúng commit theo mục 2. Nhánh `docs/c3-experiment-guide` chứa tài liệu hướng dẫn. |
+| **Dữ liệu thực nghiệm** | `c3-input.zip` chứa bốn thư mục bên dưới, gồm toàn bộ JSON và `_meta.json`. Gửi kèm SHA-256 của ZIP. | Đối chiếu SHA-256 rồi giải nén vào gốc repo như mục 2. Cả nhóm dùng đúng tập PR, commit review và nhận xét tham chiếu của đợt gốc. |
+
+D2 cần cả 60 PR đã thu thập và 56 PR đã qua phân loại. Pipeline đối chiếu hai manifest rồi review trên 56 PR được giữ lại. Thành viên bắt đầu từ dữ liệu đã chuẩn bị, nên quy trình chạy không có bước tải benchmark, crawl GitHub hay phân loại lại nhận xét.
 
 ```text
 data/
@@ -141,7 +150,7 @@ foreach ($dataset in 'D1', 'D2') {
 }
 ```
 
-Kiểm tra dòng tổng kết của `judge`. `judged` phải bằng số PR của cấu hình hoặc của mẫu chấm chéo. Hai trường `skipped_run_error` và `skipped_parse_error` phải bằng 0. Nếu bị ngắt, chạy lại cùng lệnh sau khi xử lý nguyên nhân. Nếu review phải chạy lại sau khi đã chấm, cập nhật cả judgment và mọi bài chấm tay phụ thuộc vào review đó.
+Kiểm tra dòng tổng kết của `judge`. `judged` phải bằng số PR của cấu hình hoặc của mẫu chấm chéo. Hai trường `skipped_run_error` và `skipped_parse_error` phải bằng 0. Nếu bị ngắt, chạy lại cùng lệnh sau khi xử lý nguyên nhân. Nếu một review đã chấm cần chạy lại, cập nhật judgment tương ứng để kết quả phân tích dùng đúng phiên bản review.
 
 ```powershell
 uv run c3 analyze
@@ -149,66 +158,19 @@ uv run c3 analyze
 
 Kiểm tra `rq1_rq2.csv` trong `results/`. Khi mọi lượt đầy đủ, `n_valid_judgment` là 75 cho mỗi cấu hình D1/diff, 25 cho mỗi D1/agent, 56 cho mỗi cấu hình D2 và 15 cho D3. Kiểm tra `rq3_variability.csv`, `rq6_context.csv` và `judge_agreement.csv` để xác nhận đủ lần chạy lặp, cặp diff/agent và mẫu chấm chéo.
 
-**Khi bàn giao**, mỗi người gửi một ZIP riêng theo mã thành viên, ví dụ `c3-r1.zip`. Giữ các đường dẫn `data/reviews/`, `data/judgments/` và các bảng CSV trong `results/`. Giữ `_meta.json` của judgment và log lượt bị loại. Ghi kèm commit, SHA-256 của gói đầu vào, phiên bản hai CLI và lỗi còn lại nếu có. Gửi qua kênh nội bộ và loại `.env`, thông tin đăng nhập, `review-cache` và khóa chấm mù khỏi ZIP. Người điều phối giải nén mỗi ZIP vào một thư mục riêng theo mã thành viên và so sánh các bảng CSV giữa các đợt chạy. Hai người có thể tạo cùng đường dẫn artifact nhưng nội dung khác nhau, nên mỗi đợt cần giữ nguyên bộ review và judgment đi cùng nhau.
+**Khi bàn giao**, mỗi người gửi một ZIP riêng theo mã thành viên, ví dụ `c3-r1.zip`. Giữ các đường dẫn `data/reviews/`, `data/judgments/` và các bảng CSV trong `results/`. Giữ `_meta.json` của judgment và log lượt bị loại. Ghi kèm commit, SHA-256 của gói đầu vào, phiên bản hai CLI và lỗi còn lại nếu có. Gửi qua kênh nội bộ và loại `.env`, thông tin đăng nhập và `review-cache` khỏi ZIP.
 
-## 5. Chấm tay cho đợt dùng trong báo cáo nhóm
+## 5. Đối chiếu kết quả giữa các thành viên
 
-### Chuẩn bị gói chấm
+Người điều phối giải nén mỗi ZIP vào một thư mục riêng theo mã thành viên và kiểm tra commit, SHA-256 và phiên bản CLI trước khi đối chiếu. Giữ review, judgment và CSV đi cùng nhau cho từng người. Mỗi người chạy trên cùng tập PR, nên các lần chạy này cho thấy mức độ ổn định của kết quả. Khi báo cáo cỡ mẫu PR, đếm mỗi PR một lần.
 
-Sau khi mọi người đã tự chạy và phân tích ở mục 4, chọn đợt chạy làm nguồn cho phần chấm tay của báo cáo nhóm. Nhãn được gắn với fingerprint của review từ đợt đã chọn. Nếu cần chấm tay một đợt khác, xuất gói riêng từ review và judgment của đợt đó.
+| Câu hỏi | Cách đọc bảng kết quả |
+|---|---|
+| **RQ1** | Dùng `recall_all` trong `rq1_rq2.csv` để đối chiếu mức độ phát hiện lại các vấn đề tham chiếu giữa các đợt. |
+| **RQ2** | Dùng `mismatch_rate` trong `rq1_rq2.csv`. Chỉ số này lấy số góp ý AI chưa ghép được với tham chiếu chia cho tổng góp ý AI. Gọi kết quả là **tỷ lệ không khớp**. |
+| **RQ3** | Dùng `rq3_pairwise.csv` để đối chiếu chênh lệch recall giữa Claude và GPT trên cùng PR. Dùng `rq3_variability.csv` để xem độ dao động qua ba lần chạy D1/diff. Khi viết kết luận, ghi rõ phạm vi hiệu chỉnh Holm áp dụng cho các phép so sánh. |
+| **RQ4** | Dùng `rq4_by_category.csv` và trình bày recall cùng số vấn đề tham chiếu của từng loại. |
+| **RQ5** | Dùng `rq5_pooled.csv` để báo cáo độ phủ của người và AI trên **158 vấn đề hợp lệ đã được chuyên gia xác nhận** ở D1. |
+| **RQ6** | Dùng `rq6_context.csv` để đối chiếu chênh lệch recall và tỷ lệ không khớp giữa `agent` và `diff` trên cùng PR. |
 
-**Với đợt chạy gốc**, gói hiệu chuẩn có 20 mục và gói D2 có 80 mục, chia đều giữa hai reviewer. Gói D1 cũ có 71 mục của Claude. Người điều phối xuất lại D1 trước khi gửi bài chấm để có đủ **116 mục** theo giám khảo chính, gồm 71 của Claude và 45 của GPT.
-
-Để xuất bài, dùng một bản checkout Windows riêng với `C3_DATA_DIR=data`. Copy dữ liệu đầu vào, các thư mục review `diff/run1` cần dùng và thư mục giám khảo chính `data/judgments/<bộ>/claude/` vào đúng vị trí. Giữ judgment GPT trên máy tổng hợp. `sample` bỏ qua cả PR nếu thấy hai giám khảo trả về tập ghép khác nhau, nên bản checkout dùng để xuất bài chỉ cần judgment chính. Chạy lệnh D1 bên dưới, kiểm tra `items` trong dòng tổng kết, rồi chuyển gói `annotation-d1-full` và khóa riêng tương ứng về máy điều phối. Với một đợt tái lập, tạo đủ ba gói từ kết quả của đợt đó.
-
-```powershell
-uv run c3 sample --dataset D1 --reviewers 'claude,gpt' --raters 'r1,r2,r3,r4,r5' --output-dir results/annotation-d1-full --private-dir results/annotation-private-d1-full
-```
-
-Nếu cần tạo lại gói hiệu chuẩn và D2 trong đợt tái lập, chạy thêm:
-
-```powershell
-uv run c3 calibration-set --n 20 --raters 'r1,r2,r3,r4,r5' --output-dir results/calibration
-uv run c3 sample --dataset D2 --reviewers 'claude,gpt' --per-reviewer 40 --raters 'r1,r2,r3,r4,r5' --output-dir results/annotation-d2 --private-dir results/annotation-private-d2
-```
-
-### Chấm và ghép nhãn
-
-**Mỗi thành viên** nhận ba file có cùng tên `rater-0N.json` nhưng thuộc ba bộ khác nhau. Chấm bộ hiệu chuẩn trước. Với D1/D2, thêm nhãn cho từng `item_id` trong `labels`, giữ nguyên `items`, rồi gửi lại file theo từng bộ. Hai người chấm độc lập mỗi mục. Nếu chọn `noise`, điền `cause` theo danh sách trong hướng dẫn. [Hướng dẫn ghi nhãn](annotation-guide.md)
-
-**Người điều phối** copy `assignments/` từ từng gói sang thư mục nhận bài tương ứng và giữ khóa riêng. Chạy hiệu chuẩn trước và dùng ngưỡng `pooled.kappa >= 0.6` đã thống nhất. Người phân xử chốt bất đồng và ghi `missed_by_human` dạng boolean cho mọi mục. Với vấn đề mới hợp lệ ở D1, dùng chung một `issue_id` cho các góp ý nói về cùng vấn đề. Giải quyết các mục `insufficient` trước khi ghép nhãn báo cáo.
-
-```powershell
-uv run c3 calibration-kappa --labels-dir results/calibration-labels
-uv run c3 merge-labels --labels-dir results/labels-d1 --private-dir results/annotation-private-d1-full --adjudication results/adjudication-d1.json
-uv run c3 merge-labels --labels-dir results/labels-d2 --private-dir results/annotation-private-d2 --adjudication results/adjudication-d2.json
-```
-
-Sau khi hai lệnh `merge-labels` thành công, chạy đoạn sau để tạo một file UTF-8 mà `analyze` có thể đọc:
-
-```powershell
-@'
-import json
-from pathlib import Path
-
-schema = "c3-adjudication-v1"
-items = []
-for folder, dataset in [("labels-d1", "D1"), ("labels-d2", "D2")]:
-    source = Path("results") / folder / "adjudicated_labels.json"
-    payload = json.loads(source.read_text(encoding="utf-8"))
-    if payload.get("schema") != schema or not payload.get("items"):
-        raise SystemExit(f"Invalid or empty labels: {source}")
-    if any(item.get("dataset") != dataset for item in payload["items"]):
-        raise SystemExit(f"Dataset mismatch: {source}")
-    items.extend(payload["items"])
-
-target = Path("results/labels/adjudicated_labels.json")
-target.parent.mkdir(parents=True, exist_ok=True)
-with target.open("x", encoding="utf-8") as output:
-    json.dump({"schema": schema, "items": items}, output, ensure_ascii=False, indent=2)
-'@ | uv run python -
-if ($LASTEXITCODE -ne 0) { throw 'Label bundle creation failed' }
-uv run c3 analyze --labels-dir results/labels
-```
-
-`analyze --labels-dir` ghi lại các bảng của đợt được chọn trong `results/`. Đối chiếu trạng thái nhãn trong `rq1_rq2.csv`. Mẫu D2 được báo là `sampled_estimate`. Các chỉ số cần nhãn cho `agent` có thể còn trống vì đợt chấm tay này lấy góp ý `diff`. Bản nháp báo cáo nằm tại `docs/report/c3-report.md` trong bản checkout thực nghiệm.
+Trong CSV, các ô có trạng thái `labels_not_supplied` được đọc là **chưa đánh giá**. Khi trình bày RQ2, giữ riêng tỷ lệ không khớp và phần chưa biết về chất lượng của các góp ý đó.
