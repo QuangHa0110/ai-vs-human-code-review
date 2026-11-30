@@ -10,8 +10,8 @@ Người điều phối gửi URL repo và mã thành viên (`r1` đến `r5`). 
 
 | Đầu vào | Lấy ở đâu | Thành viên sử dụng |
 |---|---|---|
-| **Mã thực nghiệm** | Commit `33471bd`. Nếu commit chưa có trên GitHub, nhận `c3-experiment.bundle` từ người điều phối. | Clone repo rồi lấy đúng commit theo mục 2. Nhánh `docs/c3-experiment-guide` chứa tài liệu hướng dẫn. |
-| **Dữ liệu thực nghiệm** | [Tải c3-input.zip từ GitHub](https://raw.githubusercontent.com/QuangHa0110/ai-vs-human-code-review/211cafa44d0a6bc35ab5f6123adc8c0ab1d94833/datasets/c3-input.zip). ZIP nằm tại `datasets/c3-input.zip` trên cùng nhánh `docs/c3-experiment-guide`. Link tải ghim đúng bản dữ liệu của đợt gốc. | Lưu ZIP vào gốc repo. Kiểm tra SHA-256 và giải nén theo mục 2. Cả nhóm dùng đúng tập PR, commit review và nhận xét tham chiếu của đợt gốc. |
+| **Mã thực nghiệm** | Nhánh `docs/c3-experiment-guide` trên GitHub. Commit `1914117` chứa bản mã chạy và kiểm thử lấy từ commit `33471bd` của đợt gốc. | Clone nhánh rồi chọn đúng commit theo mục 2. |
+| **Dữ liệu thực nghiệm** | ZIP có sẵn tại `datasets/c3-input.zip` khi clone nhánh. Có thể [tải riêng c3-input.zip](https://raw.githubusercontent.com/QuangHa0110/ai-vs-human-code-review/211cafa44d0a6bc35ab5f6123adc8c0ab1d94833/datasets/c3-input.zip) từ commit dữ liệu đã ghim. | Kiểm tra SHA-256 và giải nén từ vị trí `datasets/c3-input.zip` theo mục 2. Cả nhóm dùng đúng tập PR, commit review và nhận xét tham chiếu của đợt gốc. |
 
 D2 cần cả 60 PR đã thu thập và 56 PR đã qua phân loại. Pipeline đối chiếu hai manifest rồi review trên 56 PR được giữ lại. Thành viên bắt đầu từ dữ liệu đã chuẩn bị, nên quy trình chạy không có bước tải benchmark, crawl GitHub hay phân loại lại nhận xét.
 
@@ -27,22 +27,26 @@ Mỗi người bắt đầu trong một bản checkout riêng với gói đầu 
 
 ## 2. Thiết lập trên máy chạy
 
-Cần Git, Python 3.11 trở lên, `uv`, Claude Code CLI và Codex CLI. Chạy các lệnh sau trong bản clone hoặc bản checkout có commit thực nghiệm. Nếu nhận Git bundle `c3-experiment.bundle`, dùng `git fetch .\c3-experiment.bundle refs/heads/exp/c3-run-1205` trong bản clone trước. Commit dưới đây gồm prompt giám khảo đã chỉnh và phần phân tích đợt chạy chính.
+Cần Git, Python 3.11 trở lên, `uv`, Claude Code CLI và Codex CLI. Mở PowerShell ở thư mục bạn muốn đặt repo rồi chạy khối dưới đây. Các bước tiếp theo chạy trong thư mục `ai-vs-human-code-review` vừa clone. Bạn có thể giữ hướng dẫn trên GitHub để đọc tiếp sau khi checkout commit thực nghiệm.
 
 ```powershell
-git switch --detach 33471bdbb1dcf81d9d52fb41e7415e9cc7c0ce84
-if ($LASTEXITCODE -ne 0) { throw 'Fetch the experiment commit before continuing.' }
+git clone --branch docs/c3-experiment-guide --single-branch https://github.com/QuangHa0110/ai-vs-human-code-review.git
+if ($LASTEXITCODE -ne 0) { throw 'Could not clone the experiment branch.' }
+Set-Location ai-vs-human-code-review
+git switch --detach 19141174f7a8f9d8de3992dd6b67725e65addbca
+if ($LASTEXITCODE -ne 0) { throw 'Could not check out the pinned experiment commit.' }
 uv sync --locked --extra dev
+if ($LASTEXITCODE -ne 0) { throw 'Could not install the experiment dependencies.' }
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Sau khi tải `c3-input.zip` từ mục 1 vào gốc repo, chạy khối sau. Lệnh chỉ giải nén sau khi mã SHA-256 khớp với bản của đợt gốc.
+Trong thư mục repo, chạy khối sau để kiểm tra ZIP đi kèm và giải nén vào `data/`. Lệnh chỉ giải nén sau khi mã SHA-256 khớp với bản của đợt gốc.
 
 ```powershell
 $expectedSha256 = 'fabd9aa77b41ef3214edf5718f3b02c87540ea83ae7c6976605c05039f153fe6'
-$actualSha256 = uv run python -c "from hashlib import sha256; from pathlib import Path; print(sha256(Path('c3-input.zip').read_bytes()).hexdigest())"
+$actualSha256 = uv run python -c "from hashlib import sha256; from pathlib import Path; print(sha256(Path('datasets/c3-input.zip').read_bytes()).hexdigest())"
 if ($LASTEXITCODE -ne 0 -or $actualSha256 -ne $expectedSha256) { throw 'Input ZIP SHA-256 mismatch.' }
-uv run python -m zipfile -e .\c3-input.zip .
+uv run python -m zipfile -e .\datasets\c3-input.zip .
 if ($LASTEXITCODE -ne 0) { throw 'Input ZIP extraction failed.' }
 ```
 
