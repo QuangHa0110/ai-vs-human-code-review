@@ -153,6 +153,7 @@ def test_sample_is_balanced_and_reproducible_under_input_reordering():
 def test_anonymize_replaces_logins_consistently_without_mutating_inputs():
     original = pr_record()
     duplicate = replace(original, number=2, pr_id=f"{REPO}#2")
+    original._reviewer_logins = duplicate._reviewer_logins = {"sample-review"}
     result, mapping = anonymize([original, duplicate], "salt")
     assert mapping == anonymize([duplicate, original], "salt")[1]
     assert mapping != anonymize([original], "different-salt")[1]
@@ -192,3 +193,22 @@ def test_anonymize_replaces_bare_logins_in_markdown_emphasis():
     sanitized, mapping = anonymize([original], "salt")
     alias = mapping["sample-review"]
     assert sanitized[0].body == f"_{alias}_ __{alias}__ foo-sample-review @{alias}"
+
+
+def test_anonymize_keeps_java_annotations_and_plain_words():
+    from c3.models import PullRequest, Reference
+    from c3.select import anonymize
+    pr = PullRequest("o/r#1", "D2", "o/r", 1, "t", "b", "a" * 40, "b" * 40, "diff", [
+        Reference("r1", "A.java", 1,
+                  "Should this be @Nullable? The nullable column needs @Override and "
+                  "@SuppressWarnings(\"unchecked\"). @param x must not return null. public @interface Foo {}. @torch.no_grad() and @pytest.fixture(scope). cc @alice, thanks bob", "human", True),
+    ])
+    pr._reviewer_logins = {"bob"}
+    [out], mapping = anonymize([pr], "salt")
+    text = out.references[0].text
+    assert "@Nullable" in text and "The nullable column" in text
+    assert "@Override" in text and '@SuppressWarnings("unchecked")' in text
+    assert "@alice" not in text and "@reviewer_" in text
+    assert "bob" not in text and "@param x must not return null" in text and "public @interface Foo" in text
+    assert "@torch.no_grad()" in text and "@pytest.fixture(scope)" in text
+    assert set(mapping) == {"alice", "bob"}

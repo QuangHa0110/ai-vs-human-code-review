@@ -21,7 +21,8 @@ def _pr(dataset="D2", number=1):
     )
 
 
-def _write_run(settings, pr, reviewer, mode="diff", run=1, *, error=None, hit=True, n_comments=1):
+def _write_run(settings, pr, reviewer, mode="diff", run=1, *, error=None, hit=True, n_comments=1,
+               judge="judge"):
     source = settings.data_dir / ("classified/D2" if pr.dataset == "D2" else f"prs/{pr.dataset}")
     source.mkdir(parents=True, exist_ok=True)
     save_json(pr, source / f"{pr.pr_id.replace('/', '__')}.json")
@@ -51,13 +52,13 @@ def _write_run(settings, pr, reviewer, mode="diff", run=1, *, error=None, hit=Tr
     }
     review_path = settings.data_dir / "reviews" / pr.dataset / reviewer / mode / f"run{run}" / f"{pr.pr_id.replace('/', '__')}.json"
     save_json(review, review_path)
-    judgment_dir = settings.data_dir / "judgments" / pr.dataset / "judge" / reviewer / mode / f"run{run}"
-    save_json({"dataset": pr.dataset, "judge": "judge", "reviewer": reviewer, "mode": mode,
+    judgment_dir = settings.data_dir / "judgments" / pr.dataset / judge / reviewer / mode / f"run{run}"
+    save_json({"dataset": pr.dataset, "judge": judge, "reviewer": reviewer, "mode": mode,
                "run_idx": run, "selected_pr_ids": [pr.pr_id], "source": str(source)},
               judgment_dir / "_meta.json")
     if not error:
         judgment_identity = {"dataset": pr.dataset, "pr_id": pr.pr_id, "reviewer": reviewer,
-                             "mode": mode, "run_idx": run, "judge": "judge", "review_fingerprint": review["fingerprint"]}
+                             "mode": mode, "run_idx": run, "judge": judge, "review_fingerprint": review["fingerprint"]}
         record = {**judgment_identity, "matches": [{"ref_id": "h1", "ai_index": 0}] if hit else [],
                   "invalid": 0, "review_fingerprint": review["fingerprint"], "source": str(source),
                   "fingerprint_input": judgment_identity, "fingerprint": _digest(judgment_identity)}
@@ -344,3 +345,84 @@ def test_rq6_noise_uses_paired_pr_deltas_and_seeded_pr_bootstrap(tmp_path):
     assert first["noise_delta_ci_low"] == second["noise_delta_ci_low"]
     assert first["noise_delta_ci_high"] == second["noise_delta_ci_high"]
 
+
+
+def test_analyze_two_reviewers_single_pair(tmp_path):
+    settings = Settings(data_dir=tmp_path / "data", results_dir=tmp_path / "results")
+    for number in range(1, 5):
+        pr = _pr("D1", number)
+        _write_run(settings, pr, "claude", hit=number % 2 == 0)
+        _write_run(settings, pr, "gpt", hit=number <= 2)
+
+    outputs = analyze(settings)
+
+    rows = [row for row in _rows(outputs["rq3_pairwise"])
+            if row["dataset"] == "D1" and row["mode"] == "diff"]
+    assert sorted(row["primary"] for row in rows) == [
+        "exploratory_reference_mcnemar", "pr_cluster_permutation"]
+    assert all({row["reviewer_a"], row["reviewer_b"]} == {"claude", "gpt"} for row in rows)
+    assert all(row["p_value"] != "" for row in rows)
+    mcnemar = next(row for row in rows if row["primary"] == "exploratory_reference_mcnemar")
+    assert mcnemar["p_holm"] == mcnemar["p_value"]
+
+
+def _metric(rows, dataset, reviewer, mode, metric):
+    return next(row for row in rows if (row["dataset"], row["reviewer"], row["mode"], row["metric"])
+                == (dataset, reviewer, mode, metric))
+
+
+def test_analyze_uses_only_the_primary_judge(tmp_path):
+    settings = Settings(data_dir=tmp_path / "data", results_dir=tmp_path / "results", judge_primary="claude")
+    pr = _pr("D1")
+    _write_run(settings, pr, "gpt", judge="claude", hit=True)
+    _write_run(settings, pr, "gpt", judge="gpt", hit=False)
+
+    rows = _rows(analyze(settings)["rq1_rq2"])
+
+    assert _metric(rows, "D1", "gpt", "diff", "recall_all")["value"] == "1.0"
+    assert _metric(rows, "D1", "gpt", "diff", "n_valid_judgment")["value"] == "1"
+
+
+def test_analyze_primary_metrics_use_run1_and_variability_uses_all_runs(tmp_path):
+    settings = Settings(data_dir=tmp_path / "data", results_dir=tmp_path / "results")
+    pr = _pr("D1")
+    for run, hit in ((1, False), (2, True), (3, True)):
+        _write_run(settings, pr, "claude", run=run, hit=hit)
+
+    outputs = analyze(settings)
+
+    assert _metric(_rows(outputs["rq1_rq2"]), "D1", "claude", "diff", "recall_all")["value"] == "0.0"
+    variability, = _rows(outputs["rq3_variability"])
+    assert variability["runs"] == "3" and variability["status"] == "ok"
+
+
+def test_analyze_reports_agreement_between_primary_and_secondary_judges(tmp_path):
+    settings = Settings(data_dir=tmp_path / "data", results_dir=tmp_path / "results",
+                        judge_primary="claude", judge_secondary="gpt")
+    for number, (primary, secondary) in enumerate(((True, True), (False, False), (True, False)), 1):
+        pr = _pr("D1", number)
+        _write_run(settings, pr, "claude", judge="claude", hit=primary)
+        _write_run(settings, pr, "claude", judge="gpt", hit=secondary)
+
+    outputs = analyze(settings)
+
+    row, = _rows(outputs["judge_agreement"])
+    assert (row["dataset"], row["reviewer"], row["mode"]) == ("D1", "claude", "diff")
+    assert row["n_references"] == "3" and float(row["agreement"]) == 2 / 3
+    assert row["kappa"] != ""
+
+
+def test_rq6_pools_counts_so_a_pr_without_ai_comments_keeps_deltas_defined(tmp_path):
+    settings = Settings(data_dir=tmp_path / "data", results_dir=tmp_path / "results")
+    first, second = _pr("D2", 1), _pr("D2", 2)
+    _write_run(settings, first, "claude", "diff", n_comments=2, hit=True)
+    _write_run(settings, first, "claude", "agent", n_comments=1, hit=True)
+    _write_run(settings, second, "claude", "diff", n_comments=0, hit=False)
+    _write_run(settings, second, "claude", "agent", n_comments=1, hit=False)
+
+    row = next(row for row in _rows(analyze(settings)["rq6_context"]) if row["n_paired_pr_runs"] == "2")
+
+    assert float(row["recall_agent_minus_diff"]) == 0.0
+    assert float(row["mismatch_agent_minus_diff"]) == 0.0
+    assert row["mismatch_status"] == "ok"
+    assert float(row["recall_p_value"]) == 1.0

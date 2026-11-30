@@ -127,3 +127,15 @@ def test_d2_minimum_counts_only_actionable_human_references():
     assert keep_actionable(classified, min_refs=1).references == [
         classified.references[0], classified.references[2],
     ]
+
+
+@pytest.mark.parametrize("wrap", [
+    lambda body: "Reference first raises a concern; second is praise.\n\n" + body,
+    lambda body: "Here are the labels:\n```json\n" + body + "\n```",
+])
+def test_classification_accepts_final_array_after_reasoning(wrap):
+    from c3.classify import classify_references
+
+    result = classify_references(Classifier(RunResult(wrap(json.dumps(LABELS)), {})), make_pr())
+    labels = {ref.ref_id: ref.actionable for ref in result.references if ref.origin == "human"}
+    assert labels == {"first": True, "second": False}

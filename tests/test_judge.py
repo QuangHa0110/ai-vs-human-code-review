@@ -98,3 +98,46 @@ def test_validation_subset_is_deterministic_and_sorted():
     assert selected == sorted(selected)
     assert selected == validation_subset(ids, 0.2, seed=19)
     assert len(selected) == 5
+
+
+@pytest.mark.parametrize("text", [
+    'Reference 1 is about docs, not tests.\n\n[["r1", 0]]',
+    'Reasoning [not json] here.\n```json\n[["r1", 0]]\n```',
+])
+def test_judge_accepts_a_final_array_after_reasoning(text):
+    result = judge_pr(FakeRunner(RunResult(text, {})), make_pr(), make_review(), "judge")
+    assert result.matches == [Match("r1", 0)]
+
+
+def test_judge_prompt_forbids_prose():
+    from c3.judge import SYSTEM_PROMPT
+    assert "no explanation" in SYSTEM_PROMPT
+
+
+class SequenceRunner:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls = 0
+
+    def run(self, system, user, workdir, allow_read_tools):
+        self.calls += 1
+        return self.responses.pop(0)
+
+
+def test_judge_retries_runner_and_parse_failures():
+    runner = SequenceRunner(RunResult("", {}, "parse_error: No valid JSON"), RunResult("not json", {}),
+                            RunResult('[["r1", 0]]', {}))
+    result = judge_pr(runner, make_pr(), make_review(), "judge")
+    assert runner.calls == 3 and result.matches == [Match("r1", 0)]
+
+
+def test_judge_gives_up_after_three_attempts():
+    runner = SequenceRunner(*(RunResult("", {}, "boom") for _ in range(3)))
+    with pytest.raises(ValueError, match="runner"):
+        judge_pr(runner, make_pr(), make_review(), "judge")
+    assert runner.calls == 3
+
+
+def test_judge_prompt_demands_verbatim_string_ref_ids():
+    from c3.judge import SYSTEM_PROMPT
+    assert "straight double quotes" in SYSTEM_PROMPT and "verbatim" in SYSTEM_PROMPT

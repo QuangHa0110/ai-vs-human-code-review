@@ -194,3 +194,58 @@ def test_collect_rejects_incomplete_snapshot_even_if_remaining_records_match(rec
     assert run_collect() != 0
     assert "C3_DATA_DIR" in capsys.readouterr().err
     assert not missing.exists()
+
+
+class _WindowGitHub:
+    def __init__(self, numbers):
+        self.numbers, self.windows = numbers, []
+
+    def search_merged_prs(self, repo, since, until):
+        self.windows.append((repo, since, until))
+        return [{"number": n} for n in self.numbers] if since.endswith("-01") and since[5:7] == "08" else []
+
+    def close(self):
+        pass
+
+
+def _fake_assess(assessed):
+    from c3.models import PullRequest
+
+    def assess(github, repo, number, created_after):
+        assessed.append((repo, number))
+        if number % 5:
+            return None, "too_few_comments"
+        return PullRequest(f"{repo}#{number}", "D2", repo, number, "t", "b",
+                           "a" * 40, "b" * 40, "diff", []), None
+    return assess
+
+
+def test_collect_searches_one_month_at_a_time(empty_collection, monkeypatch):
+    github = _WindowGitHub([])
+    monkeypatch.setattr(cli, "GitHubClient", lambda _: github)
+    assert cli.main(["collect", "--repos", "org/example", "--since", "2026-08-01",
+                     "--until", "2026-10-15", "--n-per-repo", "2"]) == 0
+    assert github.windows == [("org/example", "2026-08-01", "2026-08-31"),
+                              ("org/example", "2026-09-01", "2026-09-30"),
+                              ("org/example", "2026-10-01", "2026-10-15")]
+
+
+def test_collect_stops_after_enough_eligible_in_seeded_order(empty_collection, monkeypatch):
+    output = empty_collection
+    runs = []
+    for _ in range(2):
+        for path in output.glob("*.json"):
+            path.unlink()
+        assessed = []
+        monkeypatch.setattr(cli, "assess_candidate", _fake_assess(assessed))
+        monkeypatch.setattr(cli, "GitHubClient", lambda _: _WindowGitHub(list(range(1, 51))))
+        assert cli.main(["collect", "--repos", "org/example", "--since", "2026-08-01",
+                         "--until", "2026-08-31", "--n-per-repo", "3"]) == 0
+        runs.append(assessed)
+    assert runs[0] == runs[1]
+    assert len(runs[0]) < 50
+    assert sum(1 for _, n in runs[0] if n % 5 == 0) == 3
+    assert [n for _, n in runs[0]] != sorted(n for _, n in runs[0])
+    meta = json.loads((output / "_meta.json").read_text(encoding="utf-8"))
+    assert meta["selected_counts"] == {"org/example": 3}
+    assert meta["assessed_counts"] == {"org/example": len(runs[0])}

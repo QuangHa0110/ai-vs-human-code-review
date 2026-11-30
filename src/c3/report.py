@@ -25,7 +25,9 @@ TABLES = {
     "rq3_variability": "rq3_variability.csv", "rq4_by_category": "rq4_by_category.csv",
     "rq5_pooled": "rq5_pooled.csv", "rq6_context": "rq6_context.csv",
     "agreement": "agreement.csv", "d3_calibration": "d3_calibration.csv",
+    "judge_agreement": "judge_agreement.csv",
 }
+PRIMARY_RUN = 1
 
 
 def _digest(value: dict) -> str:
@@ -391,6 +393,7 @@ def analyze(settings, labels_dir: Path | None = None) -> dict[str, Path]:
     counts: dict[tuple[str, str, str], dict[str, int]] = {}
     valid_reviews = {}
     valid_judgments = {}
+    secondary_judgments = {}
     by_id = {dataset: {pr.pr_id: pr for pr in prs} for dataset, (_, prs) in datasets.items()}
     for dataset, (source, prs) in datasets.items():
         review_root = settings.data_dir / "reviews" / dataset
@@ -428,6 +431,10 @@ def analyze(settings, labels_dir: Path | None = None) -> dict[str, Path]:
                                                    judge_dir.name, source)
                         if judgment is None:
                             continue
+                        if judge_dir.name != _primary_judge(settings, judge_root):
+                            if judge_dir.name == settings.judge_secondary:
+                                secondary_judgments[(dataset, reviewer, mode, run, pr.pr_id)] = judgment
+                            continue
                         comments = [AiComment(**item) for item in review["comments"]]
                         from c3.review import ReviewResult
                         result = ReviewResult(pr.pr_id, reviewer, mode, run, comments, review["meta"])
@@ -439,7 +446,8 @@ def analyze(settings, labels_dir: Path | None = None) -> dict[str, Path]:
     category_rows, pair_rows, variability_rows, context_rows = [], [], [], []
     for key, entries in outcomes.items():
         dataset, reviewer, mode = key
-        successful = _majority_outcomes([entry[0] for entry in entries])
+        # Primary analysis uses run 1 only; runs 2-3 feed the variability table.
+        successful = [entry[0] for entry in entries if entry[4] == PRIMARY_RUN]
         count = counts[key]
         for metric, statistic in (("recall_all", lambda xs: recall(xs)),
                                   ("recall_no_style", lambda xs: recall(xs, {"style_naming_docs"})),
@@ -491,7 +499,7 @@ def analyze(settings, labels_dir: Path | None = None) -> dict[str, Path]:
             for (ds, reviewer, md), entries in outcomes.items():
                 if ds != dataset or md != mode:
                     continue
-                grouped[reviewer] = _majority_outcomes([item[0] for item in entries])
+                grouped[reviewer] = [item[0] for item in entries if item[4] == PRIMARY_RUN]
             for a, b in itertools.combinations(sorted(grouped), 2):
                 result = pr_cluster_permutation(grouped, a, b)
                 pair_rows.append({"dataset": dataset, "mode": mode, "reviewer_a": a, "reviewer_b": b,
@@ -517,8 +525,9 @@ def analyze(settings, labels_dir: Path | None = None) -> dict[str, Path]:
             judgments_by_pr = {}
             for (ds, reviewer, md), entries in outcomes.items():
                 if ds == "D1" and md == mode:
-                    for _, judgment, pr, _, _ in entries:
-                        judgments_by_pr.setdefault(pr.pr_id, []).append(judgment)
+                    for _, judgment, pr, _, run in entries:
+                        if run == PRIMARY_RUN:
+                            judgments_by_pr.setdefault(pr.pr_id, []).append(judgment)
             mode_clusters = new_clusters if mode == "diff" and labels_complete else {}
             pool = build_pool(prs, judgments_by_pr, mode_clusters)
             for who in ["human"] + sorted({name for ds, name, md in outcomes if ds == "D1" and md == mode}):
@@ -536,8 +545,8 @@ def analyze(settings, labels_dir: Path | None = None) -> dict[str, Path]:
         for reviewer in reviewers:
             diff = outcomes.get((dataset, reviewer, "diff"), [])
             agent = outcomes.get((dataset, reviewer, "agent"), [])
-            by_diff = {(x[0].pr_id, x[4]): x[0] for x in diff}
-            by_agent = {(x[0].pr_id, x[4]): x[0] for x in agent}
+            by_diff = {(x[0].pr_id, x[4]): x[0] for x in diff if x[4] == PRIMARY_RUN}
+            by_agent = {(x[0].pr_id, x[4]): x[0] for x in agent if x[4] == PRIMARY_RUN}
             common = sorted(set(by_diff) & set(by_agent))
             if not common:
                 context_rows.append({"dataset": dataset, "reviewer": reviewer, "n_paired_pr_runs": 0,
@@ -545,24 +554,23 @@ def analyze(settings, labels_dir: Path | None = None) -> dict[str, Path]:
                                      "noise_status": "missing_agent_pair",
                                      "status": "missing_agent_pair" if not agent else "no_common_pr_runs"})
                 continue
-            recall_diffs = [recall([by_agent[item]]) - recall([by_diff[item]]) for item in common]
-            recall_defined = all(not math.isnan(value) for value in recall_diffs)
+            # Pooled over the common PRs, like RQ1: a PR without references or AI
+            # comments must not make the whole delta undefined.
+            agent_set, diff_set = [by_agent[item] for item in common], [by_diff[item] for item in common]
+            recall_delta = recall(agent_set) - recall(diff_set)
+            recall_defined = not math.isnan(recall_delta)
             n_ai_diffs = [by_agent[item].n_ai - by_diff[item].n_ai for item in common]
-            mismatch_diffs = []
-            mismatch_defined = True
-            for item in common:
-                old, new = by_diff[item], by_agent[item]
-                if old.n_ai == 0 or new.n_ai == 0:
-                    mismatch_defined = False
-                    break
-                mismatch_diffs.append((new.n_ai - new.n_ai_matched) / new.n_ai
-                                      - (old.n_ai - old.n_ai_matched) / old.n_ai)
+            mismatch_delta = mismatch_rate(agent_set) - mismatch_rate(diff_set)
+            mismatch_defined = not math.isnan(mismatch_delta)
+            recall_test = pr_cluster_permutation({"agent": agent_set, "diff": diff_set}, "agent", "diff",
+                                                 seed=settings.seed)
             noise_difference, noise_low, noise_high, noise_pairs, noise_status = _paired_noise_difference(
                 labels, (dataset, reviewer), common, valid_reviews, valid_judgments, settings.seed)
             context_rows.append({"dataset": dataset, "reviewer": reviewer, "n_paired_pr_runs": len(common),
-                                 "recall_agent_minus_diff": statistics.mean(recall_diffs) if recall_defined else None,
+                                 "recall_agent_minus_diff": recall_delta if recall_defined else None,
+                                 "recall_p_value": recall_test.p_value,
                                  "n_ai_agent_minus_diff": statistics.mean(n_ai_diffs),
-                                 "mismatch_agent_minus_diff": statistics.mean(mismatch_diffs) if mismatch_defined else None,
+                                 "mismatch_agent_minus_diff": mismatch_delta if mismatch_defined else None,
                                  "mismatch_status": "ok" if mismatch_defined else "undefined_denominator",
                                  "true_noise_share_agent_minus_diff": noise_difference,
                                  "noise_delta_ci_low": noise_low, "noise_delta_ci_high": noise_high,
@@ -570,9 +578,11 @@ def analyze(settings, labels_dir: Path | None = None) -> dict[str, Path]:
                                  "noise_status": noise_status,
                                  "status": "ok" if recall_defined else "undefined_recall_denominator"})
             diff_reviews = {(identity[4], identity[3]) for identity in valid_reviews
-                            if identity[0] == dataset and identity[1] == reviewer and identity[2] == "diff"}
+                            if identity[0] == dataset and identity[1] == reviewer and identity[2] == "diff"
+                            and identity[3] == PRIMARY_RUN}
             agent_reviews = {(identity[4], identity[3]) for identity in valid_reviews
-                             if identity[0] == dataset and identity[1] == reviewer and identity[2] == "agent"}
+                             if identity[0] == dataset and identity[1] == reviewer and identity[2] == "agent"
+                             and identity[3] == PRIMARY_RUN}
             for pr_id, run in sorted(diff_reviews - set(by_agent)):
                 context_rows.append({"dataset": dataset, "reviewer": reviewer, "pr_id": pr_id,
                                      "run_idx": run, "n_paired_pr_runs": 0,
@@ -594,17 +604,57 @@ def analyze(settings, labels_dir: Path | None = None) -> dict[str, Path]:
     _csv(output_paths["rq4_by_category"], category_rows, ["dataset", "reviewer", "mode", "category", "hits", "references", "recall"])
     _csv(output_paths["rq5_pooled"], rq5_rows, ["dataset", "mode", "party", "pooled_recall", "n_issues", "human_precision", "status", "pool_status"])
     _csv(output_paths["rq6_context"], context_rows, ["dataset", "reviewer", "n_paired_pr_runs",
-         "recall_agent_minus_diff", "n_ai_agent_minus_diff", "mismatch_agent_minus_diff",
+         "recall_agent_minus_diff", "recall_p_value", "n_ai_agent_minus_diff", "mismatch_agent_minus_diff",
          "mismatch_status", "true_noise_share_agent_minus_diff", "noise_delta_ci_low",
          "noise_delta_ci_high", "n_noise_pairs", "noise_status", "pr_id", "run_idx", "status"])
     agreement = labels.get("agreement", []) if labels else []
     _csv(output_paths["agreement"], agreement if agreement else [{"status": "labels_not_supplied" if not labels else "labels_unusable"}], ["dataset", "reviewer", "mode", "metric", "value", "meets_threshold", "status"])
     _write_calibration(output_paths["d3_calibration"], labels, outcomes)
+    _write_judge_agreement(output_paths["judge_agreement"], valid_judgments, secondary_judgments, by_id)
     plot = settings.results_dir / "rq1_recall.png"
     if rq_rows and any(row["metric"] == "recall_all" and row["value"] is not None for row in rq_rows):
         _plot_recall(plot, rq_rows)
         output_paths["plot"] = plot
     return output_paths
+
+
+def _primary_judge(settings, judge_root: Path) -> str:
+    """The configured primary judge, or the only judge present when none is configured."""
+    if settings.judge_primary:
+        return settings.judge_primary
+    names = sorted(path.name for path in judge_root.iterdir() if path.is_dir())
+    if len(names) > 1:
+        raise ValueError(f"Several judges in {judge_root}; set C3_JUDGE_PRIMARY")
+    return names[0] if names else ""
+
+
+def _write_judge_agreement(path: Path, primary: dict, secondary: dict, by_id: dict) -> None:
+    """Per valid reference: did each judge match any AI comment to it? Agreement and kappa."""
+    from c3.annotation import cohen_kappa
+
+    pairs: dict[tuple[str, str, str], list[tuple[bool, bool]]] = {}
+    for identity, other in sorted(secondary.items()):
+        main = primary.get(identity)
+        if main is None:
+            continue
+        dataset, reviewer, mode, run, pr_id = identity
+        pr = by_id[dataset][pr_id]
+        for ref in pr.references:
+            if ref.valid is True:
+                pairs.setdefault((dataset, reviewer, mode), []).append(
+                    (ref.ref_id in main.matched_ref_ids, ref.ref_id in other.matched_ref_ids))
+    rows = []
+    for (dataset, reviewer, mode), values in sorted(pairs.items()):
+        kappa = cohen_kappa([a for a, _ in values], [b for _, b in values])
+        rows.append({"dataset": dataset, "reviewer": reviewer, "mode": mode,
+                     "n_references": len(values),
+                     "agreement": sum(a == b for a, b in values) / len(values),
+                     "kappa": None if math.isnan(kappa) else kappa,
+                     "primary_hits": sum(a for a, _ in values), "secondary_hits": sum(b for _, b in values),
+                     "status": "ok"})
+    _csv(path, rows or [{"status": "no_secondary_judgments"}],
+         ["dataset", "reviewer", "mode", "n_references", "agreement", "kappa",
+          "primary_hits", "secondary_hits", "status"])
 
 
 def _majority_outcomes(outcomes: list[PrOutcome]) -> list[PrOutcome]:

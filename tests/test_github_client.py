@@ -129,3 +129,18 @@ def test_other_errors_raise_without_retry(status):
     with pytest.raises(httpx.HTTPStatusError):
         client(lambda _: httpx.Response(status, json={"message": "Forbidden"}), sleeps.append).get_pr("org/repo", 7)
     assert sleeps == []
+
+
+def test_search_follows_three_or_more_pages():
+    base = "https://api.github.com/search/issues"
+
+    def handler(request):
+        page = int(request.url.params.get("page", "1"))
+        headers = {}
+        if page < 3:
+            headers["Link"] = f'<{base}?q=x&per_page=100&page={page + 1}>; rel="next"'
+        return httpx.Response(200, headers=headers, json={
+            "total_count": 3, "incomplete_results": False, "items": [{"number": page}]})
+
+    items = list(client(handler).search_merged_prs("o/r", "2026-07-01", "2026-07-31"))
+    assert [item["number"] for item in items] == [1, 2, 3]

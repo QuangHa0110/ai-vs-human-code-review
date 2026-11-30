@@ -84,11 +84,11 @@ def _references(
             dropped["reply_or_non_initiating"] += 1
         elif not comment["is_in_diff"]:
             dropped["outside_diff"] += 1
-        elif line is None:
-            dropped["missing_line"] += 1
         else:
+            # In-diff initiating comments without a line (outdated positions) stay
+            # with line=None: SWE-PRBench counts them in its ground truth.
             file, body = comment.get("file"), comment.get("body")
-            if type(line) is not int or line <= 0:
+            if line is not None and (type(line) is not int or line <= 0):
                 raise ValueError(f"{path.name}: invalid line for comment {comment_id}")
             if not all(isinstance(value, str) and value.strip() for value in (file, body)):
                 raise ValueError(f"{path.name}: expected file and body for comment {comment_id}")
@@ -191,6 +191,7 @@ def load_swepr_with_audit(
         "selected_pr_ids": [pr.pr_id for pr in prs],
         "raw_substantive_references": raw_count,
         "retained_references": sum(len(pr.references) for pr in prs),
+        "line_less_references": sum(ref.line is None for pr in prs for ref in pr.references),
         "dropped_references": dict(dropped),
         "prs_without_references": [pr.pr_id for pr in prs if not pr.references],
     }

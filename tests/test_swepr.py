@@ -106,17 +106,20 @@ def test_reference_comes_from_substantive_initiating_annotation(dataset):
     _, evaluated, _ = dataset
     prs, audit = load_swepr_with_audit(evaluated, {"Java"}, python_sample=0, seed=42)
     pr = prs[0]
-    ref, = pr.references
+    ref, line_less = pr.references
     assert (ref.ref_id, ref.path, ref.line, ref.text) == (
         "acme/java#1:21", "Test.java", 1, "Handle null here, @reviewer.",
     )
+    # In-diff initiating comments without a line stay, as SWE-PRBench counts them.
+    assert (line_less.ref_id, line_less.path, line_less.line) == ("acme/java#1:24", "Test.java", None)
     assert ref.origin == "human" and ref.valid is True
     assert (pr.dataset, pr.base_sha, pr.review_sha, pr.diff) == (
         "D3", "1" * 40, "2" * 40, json.loads(evaluated.read_bytes())[0]["diff_patch"],
     )
     assert audit["raw_substantive_references"] == 8
-    assert audit["retained_references"] == 2
-    assert audit["dropped_references"] == {"reply_or_non_initiating": 2, "outside_diff": 2, "missing_line": 2}
+    assert audit["retained_references"] == 4
+    assert audit["line_less_references"] == 2
+    assert audit["dropped_references"] == {"reply_or_non_initiating": 2, "outside_diff": 2}
 
 
 def test_missing_annotations_fails_without_falling_back_to_raw_comments(dataset):

@@ -2,13 +2,16 @@
 
 import argparse
 from collections import Counter
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 import json
+import math
+import random
 import os
 from pathlib import Path
 from pathlib import PurePosixPath, PureWindowsPath
 import re
+import shutil
 import sys
 import subprocess
 import tempfile
@@ -23,8 +26,8 @@ from c3.annotation import (NOISE_CAUSES, assign_raters, calibration_items,
 from c3.classify import classify_references, keep_actionable
 from c3.checkout import prepare_checkout
 from c3.cli_flags import (
-    CLAUDE_AGENT_READONLY, CLAUDE_DIFF_ONLY, CLAUDE_JSON_OUTPUT,
-    CODEX_AGENT_READONLY, CODEX_JSON_OUTPUT,
+    CLAUDE_AGENT_READONLY, CLAUDE_DIFF_ONLY, CLAUDE_JSON_OUTPUT, CLAUDE_STREAM_OUTPUT,
+    CODEX_AGENT_READONLY, CODEX_DIFF_ONLY, CODEX_JSON_OUTPUT,
 )
 from c3.config import load_settings
 from c3.diffutil import filter_java
@@ -68,18 +71,31 @@ def _load_aacr(args: argparse.Namespace) -> int:
     prs, audit = load_aacr_with_audit(args.positive, args.negative)
     prs, _ = anonymize(prs, salt)
     github = GitHubClient(settings.github_token or "")
+    retained, unavailable = [], []
     try:
         for pr in prs:
-            diff = github.compare_diff(pr.repo, pr.base_sha, pr.review_sha)
+            try:
+                diff = github.compare_diff(pr.repo, pr.base_sha, pr.review_sha)
+            except httpx.HTTPStatusError as exc:
+                # The reviewed commit was force-pushed away; no leak-free diff exists.
+                if exc.response.status_code not in {404, 422}:
+                    raise
+                unavailable.append({"pr_id": pr.pr_id, "reason": f"github_{exc.response.status_code}"})
+                continue
             pr.diff = filter_java(diff)
             if not pr.diff:
                 raise ValueError(f"No Java diff for {pr.pr_id} at its AACR commits")
+            retained.append(pr)
     except httpx.HTTPError as exc:
         raise ValueError(f"GitHub comparison failed: {exc}") from exc
     finally:
         github.close()
+    if not retained:
+        raise ValueError("No D1 PR has reachable AACR commits on GitHub")
 
-    _publish_import(output, prs, {**audit, "evaluation": aacr_summary(prs)})
+    _publish_import(output, retained, {**audit, "evaluation": aacr_summary(retained),
+                                       "selected_pr_ids": [pr.pr_id for pr in retained],
+                                       "unavailable_prs": unavailable})
     return 0
 
 
@@ -97,6 +113,18 @@ def _load_swepr(args: argparse.Namespace) -> int:
     sanitized, _ = anonymize(prs, salt)
     _publish_import(output, sanitized, audit)
     return 0
+
+
+def _month_windows(since: date, until: date) -> list[tuple[date, date]]:
+    """Split [since, until] at calendar-month boundaries (GitHub search caps 1,000 hits)."""
+    windows = []
+    start = since
+    while start <= until:
+        next_month = date(start.year + start.month // 12, start.month % 12 + 1, 1)
+        end = min(until, next_month - timedelta(days=1))
+        windows.append((start, end))
+        start = next_month
+    return windows
 
 
 def _collect(args: argparse.Namespace) -> int:
@@ -137,18 +165,27 @@ def _collect(args: argparse.Namespace) -> int:
             raise ValueError("Resume with the original C3_ANONYMIZATION_SALT or choose a new C3_DATA_DIR.")
     rejects = Counter()
     candidates = []
+    assessed_counts = Counter()
     github = GitHubClient(settings.github_token or "")
     try:
         for repo in repos:
-            seen = set()
-            for item in github.search_merged_prs(repo, cutoff.isoformat(), args.until.isoformat()):
-                number = item["number"]
-                if number in seen:
-                    continue
-                seen.add(number)
+            numbers = set()
+            for start, end in _month_windows(cutoff, args.until):
+                for item in github.search_merged_prs(repo, start.isoformat(), end.isoformat()):
+                    numbers.add(item["number"])
+            # A seeded shuffle, stopped at the first n eligible PRs, is a uniform random
+            # sample of the eligible PRs without assessing every PR in the window.
+            order = sorted(numbers)
+            random.Random(f"{settings.seed}:{repo}").shuffle(order)
+            eligible = 0
+            for number in order:
+                if eligible >= args.n_per_repo:
+                    break
+                assessed_counts[repo] += 1
                 candidate, rejection = assess_candidate(github, repo, number, cutoff.isoformat())
                 if candidate is not None:
                     candidates.append(candidate)
+                    eligible += 1
                 else:
                     rejects[rejection] += 1
     except (httpx.HTTPError, KeyError, ValueError) as exc:
@@ -184,6 +221,7 @@ def _collect(args: argparse.Namespace) -> int:
         **params,
         "salt_fingerprint": salt_fingerprint,
         "reject_counts": dict(rejects),
+        "assessed_counts": {repo: assessed_counts[repo] for repo in repos},
         "eligible_counts": {repo: eligible_counts[repo] for repo in repos},
         "selected_counts": {repo: selected_counts[repo] for repo in repos},
         "shortages": {
@@ -348,10 +386,11 @@ def _probe_review_version(runner) -> str | None:
         return str(version)
     if type(runner).__name__ not in {"ClaudeCliRunner", "CodexCliRunner"}:
         return None
-    executable = "claude" if type(runner).__name__ == "ClaudeCliRunner" else "codex"
+    executable = getattr(runner, "executable", None) or (
+        "claude" if type(runner).__name__ == "ClaudeCliRunner" else "codex")
     exec_fn = getattr(runner, "exec_fn", subprocess.run)
     try:
-        result = exec_fn([executable, "--version"], capture_output=True, text=True, timeout=15)
+        result = exec_fn([executable, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if result.returncode:
@@ -400,6 +439,17 @@ def _valid_review_record(record: object, pr: PullRequest, reviewer: str,
     return True
 
 
+def _log_rejected_attempt(log: Path, pr_id: str, run_idx: int, result) -> None:
+    """Append a tool-use rejection so re-runs cannot erase it from the record."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    entry = {"pr_id": pr_id, "run_idx": run_idx, "error": result.error,
+             "tool_items": result.meta.get("tool_items"), "tool_calls": result.meta.get("tool_calls"),
+             "rejected_tool_calls": result.meta.get("rejected_tool_calls"),
+             "logged_at": datetime.now(timezone.utc).isoformat()}
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
 def _review(args: argparse.Namespace) -> int:
     if args.runs < 1:
         raise ValueError("--runs must be positive")
@@ -419,12 +469,13 @@ def _review(args: argparse.Namespace) -> int:
     cache = CachedRunner(runner, settings.results_dir / "review-cache", "review")
     output = settings.data_dir / "reviews" / args.dataset / args.reviewer / args.mode
     if type(runner).__name__ == "ClaudeCliRunner":
-        flags = (CLAUDE_AGENT_READONLY if args.mode == "agent" else CLAUDE_DIFF_ONLY) + CLAUDE_JSON_OUTPUT
+        flags = (CLAUDE_AGENT_READONLY + CLAUDE_STREAM_OUTPUT if args.mode == "agent"
+                 else CLAUDE_DIFF_ONLY + CLAUDE_JSON_OUTPUT)
     elif type(runner).__name__ == "CodexCliRunner":
-        flags = CODEX_AGENT_READONLY + CODEX_JSON_OUTPUT if args.mode == "agent" else []
+        flags = (CODEX_AGENT_READONLY if args.mode == "agent" else CODEX_DIFF_ONLY) + CODEX_JSON_OUTPUT
     else:
         flags = []
-    with TemporaryDirectory(prefix="c3-review-") as temp_root:
+    with TemporaryDirectory(prefix="c3-review-", ignore_cleanup_errors=True) as temp_root:
         for pr in prs:
             for run_idx in range(1, args.runs + 1):
                 path = output / f"run{run_idx}" / f"{pr.pr_id.replace('/', '__')}.json"
@@ -459,7 +510,13 @@ def _review(args: argparse.Namespace) -> int:
                     identity = sha256(pr.pr_id.encode()).hexdigest()[:16]
                     workdir = prepare_checkout(f"https://github.com/{pr.repo}.git", pr.review_sha,
                                                Path(temp_root) / f"agent-{identity}-{run_idx}")
-                result = run_review(cache, pr, args.reviewer, args.mode, run_idx, workdir)
+                try:
+                    result = run_review(cache, pr, args.reviewer, args.mode, run_idx, workdir)
+                finally:
+                    # Large Java checkouts would otherwise pile up until the command ends.
+                    shutil.rmtree(workdir, ignore_errors=True)
+                if isinstance(result.error, str) and result.error.startswith("tool_use"):
+                    _log_rejected_attempt(output / "rejected_attempts.jsonl", pr.pr_id, run_idx, result)
                 record = asdict(result)
                 record.update(fingerprint=fingerprint, fingerprint_input=fingerprint_input,
                               source=str(source))
@@ -551,6 +608,10 @@ def _judge(args: argparse.Namespace) -> int:
         system, user = build_judge_prompt(pr, review)
         if review.comments and runner is None:
             runner = make_runner(args.judge, settings)
+            # Fix tool_version before any fingerprint, so resumed runs match saved ones.
+            if (type(runner).__name__ in {"ClaudeCliRunner", "CodexCliRunner"}
+                    and not _probe_review_version(runner)):
+                raise ValueError(f"Cannot establish {args.judge} CLI version; judge preflight failed")
         fingerprint_input = {"dataset": args.dataset, "pr_id": pr.pr_id, "reviewer": args.reviewer,
                              "mode": args.mode, "run_idx": args.run_idx, "judge": args.judge,
                              "backend": spec.backend, "model": spec.model,
@@ -773,6 +834,45 @@ def _calibration_set(args: argparse.Namespace) -> int:
     return 0
 
 
+CALIBRATION_KAPPA_THRESHOLD = 0.6
+
+
+def _calibration_kappa(args: argparse.Namespace) -> int:
+    """Cohen's kappa of each returned calibration file, and pooled, against the expert key."""
+    from c3.annotation import cohen_kappa
+
+    key_payload = json.loads((args.private_dir / "calibration-key.json").read_text(encoding="utf-8"))
+    expert = {item_id: entry["label"] for item_id, entry in key_payload["items"].items()}
+
+    def summary(pairs, insufficient):
+        rater, truth = [p[0] for p in pairs], [p[1] for p in pairs]
+        agreement = sum(a == b for a, b in pairs) / len(pairs) if pairs else None
+        kappa = cohen_kappa(rater, truth) if pairs else None
+        if kappa is not None and math.isnan(kappa):
+            kappa = None
+        return {"n": len(pairs), "agreement": agreement, "kappa": kappa, "insufficient": insufficient}
+
+    per_rater, pooled, pooled_insufficient = {}, [], 0
+    for path in sorted(args.labels_dir.glob("rater-*.json")):
+        labels = json.loads(path.read_text(encoding="utf-8")).get("labels") or {}
+        pairs, insufficient = [], 0
+        for item_id, value in sorted(labels.items()):
+            if item_id not in expert:
+                raise ValueError(f"{path.name}: item {item_id} is not in the calibration key")
+            if value.get("label") == "insufficient":
+                insufficient += 1
+                continue
+            pairs.append((value.get("label"), expert[item_id]))
+        per_rater[path.name] = summary(pairs, insufficient)
+        pooled.extend(pairs)
+        pooled_insufficient += insufficient
+    total = summary(pooled, pooled_insufficient)
+    total["meets_threshold"] = total["kappa"] is not None and total["kappa"] >= CALIBRATION_KAPPA_THRESHOLD
+    print(json.dumps({"per_rater": per_rater, "pooled": total, "threshold": CALIBRATION_KAPPA_THRESHOLD},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
 def _merge_annotation_labels(args: argparse.Namespace) -> int:
     private_path = args.private_dir / "annotation-key.json"
     private_payload = json.loads(private_path.read_text(encoding="utf-8"))
@@ -906,6 +1006,11 @@ def main(argv: list[str] | None = None) -> int:
     calibration.add_argument("--output-dir", type=Path, default=Path("results/calibration"))
     calibration.add_argument("--private-dir", type=Path, default=Path("results/annotation-private"))
     calibration.set_defaults(run=_calibration_set)
+    calibration_kappa = commands.add_parser(
+        "calibration-kappa", help="Cohen's kappa of returned calibration labels against the expert key")
+    calibration_kappa.add_argument("--labels-dir", type=Path, required=True)
+    calibration_kappa.add_argument("--private-dir", type=Path, default=Path("results/annotation-private"))
+    calibration_kappa.set_defaults(run=_calibration_kappa)
     merge = commands.add_parser("merge-labels", help="Merge manually supplied rater and adjudication labels")
     merge.add_argument("--labels-dir", type=Path, required=True)
     merge.add_argument("--private-dir", type=Path, default=Path("results/annotation-private"))

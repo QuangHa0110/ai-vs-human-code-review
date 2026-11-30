@@ -4,6 +4,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from c3.jsonout import final_json_array
 from c3.models import AiComment, CATEGORIES, PullRequest
 from c3.runners import CachedRunner
 
@@ -12,7 +13,9 @@ Return only a JSON array. Each item must have exactly these keys: file, line, co
 Use a repository-relative file path, a positive line number or null, a concise explanation,
 and one category from: logic_bug, error_handling, performance, design_maintainability,
 testing, style_naming_docs. Return [] when there are no actionable findings."""
-AGENT_SENTENCE = "You may read files in the repository to understand the diff; do not inspect history or other commits."
+AGENT_SENTENCE = ("You may read files in the repository to understand the diff; do not inspect history or other commits. "
+                  "The repository is checked out in your current working directory: pass only relative paths "
+                  "(for example src/main/java/Foo.java) to your read tools, never absolute paths.")
 
 
 @dataclass
@@ -44,7 +47,7 @@ def _parse_comments(text: str) -> tuple[list[AiComment], int]:
         return result
 
     try:
-        payload = json.loads(text, object_pairs_hook=unique_pairs)
+        payload = final_json_array(text, object_pairs_hook=unique_pairs)
     except (ValueError, TypeError) as exc:
         raise ValueError(f"invalid JSON: {exc}") from exc
     if not isinstance(payload, list):

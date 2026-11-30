@@ -70,7 +70,8 @@ class GitHubClient:
     def _pages(self, url: str, params=None) -> Iterator[httpx.Response]:
         seen = set()
         while url:
-            page_key = str(httpx.URL(url, params=params))
+            # httpx.URL(url, params=None) drops the query string, so only merge params when given.
+            page_key = str(httpx.URL(url, params=params)) if params else str(httpx.URL(url))
             if page_key in seen:
                 raise ValueError("GitHub pagination repeated a page")
             seen.add(page_key)

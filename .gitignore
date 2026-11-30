@@ -28,3 +28,6 @@ results/annotation-private/
 .idea/
 .DS_Store
 Thumbs.db
+# Pilot run artifacts (same publication rules as data/ and results/).
+data-pilot/
+results-pilot/
