@@ -11,7 +11,7 @@ Người điều phối gửi URL repo và mã thành viên (`r1` đến `r5`). 
 | Đầu vào | Lấy ở đâu | Thành viên sử dụng |
 |---|---|---|
 | **Mã thực nghiệm** | Commit `33471bd`. Nếu commit chưa có trên GitHub, nhận `c3-experiment.bundle` từ người điều phối. | Clone repo rồi lấy đúng commit theo mục 2. Nhánh `docs/c3-experiment-guide` chứa tài liệu hướng dẫn. |
-| **Dữ liệu thực nghiệm** | [Tải c3-input.zip từ GitHub](https://raw.githubusercontent.com/QuangHa0110/ai-vs-human-code-review/211cafa44d0a6bc35ab5f6123adc8c0ab1d94833/datasets/c3-input.zip). Link trỏ đến commit cố định `211cafa` trên nhánh `data/c3-experiment-input`. | Lưu ZIP vào gốc repo. Kiểm tra SHA-256 và giải nén theo mục 2. Cả nhóm dùng đúng tập PR, commit review và nhận xét tham chiếu của đợt gốc. |
+| **Dữ liệu thực nghiệm** | [Tải c3-input.zip từ GitHub](https://raw.githubusercontent.com/QuangHa0110/ai-vs-human-code-review/211cafa44d0a6bc35ab5f6123adc8c0ab1d94833/datasets/c3-input.zip). ZIP nằm tại `datasets/c3-input.zip` trên cùng nhánh `docs/c3-experiment-guide`. Link tải ghim đúng bản dữ liệu của đợt gốc. | Lưu ZIP vào gốc repo. Kiểm tra SHA-256 và giải nén theo mục 2. Cả nhóm dùng đúng tập PR, commit review và nhận xét tham chiếu của đợt gốc. |
 
 D2 cần cả 60 PR đã thu thập và 56 PR đã qua phân loại. Pipeline đối chiếu hai manifest rồi review trên 56 PR được giữ lại. Thành viên bắt đầu từ dữ liệu đã chuẩn bị, nên quy trình chạy không có bước tải benchmark, crawl GitHub hay phân loại lại nhận xét.
 
