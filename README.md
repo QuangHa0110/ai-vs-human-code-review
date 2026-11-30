@@ -2,7 +2,11 @@
 
 C3 is a research pipeline for measuring how AI code review compares with human review on Java pull requests. The design and research questions are described in [the study design](docs/specs/2026-11-21-c3-ai-code-review-design.md); dataset provenance and limits are in [data notes](docs/data-notes.md). The completed software work and remaining experiment steps are recorded in the [implementation report](docs/implementation-report.md).
 
-## Setup
+## Reproduce the C3 team experiment
+
+Use the [experiment run guide](docs/experiment-run-guide.md) for the shared D1–D3 data, pinned code, Claude Code and Codex CLI setup, smoke check, and result handoff. Each member runs the full matrix with the supplied data.
+
+## General setup
 
 Requires Python 3.11 or newer. Create an environment and install the project:
 
@@ -13,7 +17,7 @@ cp .env.example .env
 
 Edit `.env` for the local run. Keep all tokens and keys private; `.env` is ignored by Git. `GITHUB_TOKEN` is used for dataset collection/import. `DEEPSEEK_API_KEY` is only needed for DeepSeek API reviews. `OPENAI_API_KEY` is needed only if GPT is explicitly configured for the API backend. Configure `C3_DATA_DIR` and `C3_RESULTS_DIR` to select local data and report locations.
 
-Pin model identifiers only after the pilot. The repository intentionally does not select a model version or claim a model has been chosen. `C3_GPT_BACKEND=codex_cli` is the default. Codex CLI does not currently support the pipeline's diff-only preflight, so GPT diff-only reviews need the explicit `C3_GPT_BACKEND=openai_api` fallback and an `OPENAI_API_KEY`. The OpenAI API fallback has no selected model until the pilot settles that choice. Do not run inference until the reviewer/backend/model and read-only constraints have been agreed.
+For the team experiment, the run guide pins the model IDs and uses Claude Code and Codex CLI for both `diff` and `agent`. For a separate experiment, select and pin model IDs and backends in its own configuration.
 
 Check the local command interface without invoking a model:
 
@@ -31,10 +35,10 @@ The usual sequence is:
 3. Run `review` for each selected reviewer, mode, and run.
 4. Match saved reviews with `judge`.
 5. Plan sample size with `power` from pilot estimates.
-6. Complete the separately coordinated manual annotation and adjudication work.
+6. Complete manual annotation and adjudication if the study scope includes it.
 7. Generate tables with `analyze`.
 
-The end-to-end commands are documented in `uv run c3 <command> --help`. Review model selection, account ownership, and who runs each subscription-backed CLI with the research group before inference. The current experiment has no selected model version. Task13 annotation tooling is ready for collaborators, but no human labels have been collected.
+The end-to-end commands are documented in `uv run c3 <command> --help`. Review model selection, account ownership, and who runs each subscription-backed CLI with the research group before inference. Task13 annotation tooling is ready for collaborators, but no human labels have been collected.
 
 ## Reporting
 
@@ -44,7 +48,7 @@ Run:
 uv run c3 analyze
 ```
 
-Reports are written under `C3_RESULTS_DIR` (default `results/`). `rq1_rq2.csv` contains PR-bootstrap intervals for recall and mismatch rate plus explicit run-error, parse-error, and missing-artifact counts. The other tables cover reviewer comparisons, run variability, categories, pooled D1 coverage, paired diff/agent context, agreement, and D3 calibration. RQ6 reports paired mean changes in comment count and mismatch rate. With complete labels for both modes, noise change is the mean same-PR delta with a seeded PR-bootstrap interval; pairs with zero comments in either mode are excluded and counted in `noise_status`. A recall PNG is created when finite recall data exists. Generated reports are local outputs and are ignored by Git.
+Reports are written under `C3_RESULTS_DIR` (default `results/`). `rq1_rq2.csv` contains PR-bootstrap intervals for recall and mismatch rate plus explicit run-error, parse-error, and missing-artifact counts. The other tables cover reviewer comparisons, run variability, categories, pooled D1 coverage, paired diff/agent context, agreement, and D3 calibration. RQ6 reports the mean change in comment count and the change in pooled mismatch rate on paired PRs. With complete labels for both modes, noise change is the mean same-PR delta with a seeded PR-bootstrap interval; pairs with zero comments in either mode are excluded and counted in `noise_status`. A recall PNG is created when finite recall data exists. Generated reports are local outputs and are ignored by Git.
 
 No hand judgments are currently present. Consequently, the report leaves `true_noise_share`, `missed_by_human_share`, and `adjusted_precision` blank with a label status; it does not infer labels from unmatched comments. Pooled RQ5 uses the valid D1 references as a baseline and marks that it has no adjudicated new-issue clusters. Human precision is reported only when D1 contains verified negative examples. D3 calibration stays unavailable until a benchmark confidence interval is supplied.
 
@@ -56,4 +60,4 @@ Task13 provides blinded `sample`, balanced D1 `calibration-set`, and `merge-labe
 
 ## Repository conventions
 
-Do not commit API keys, tokens, downloaded PR data, or local reports. Use a task branch and have another person review changes before merging. Dataset publication requires an anonymization review.
+Keep API keys, tokens, raw PR downloads and local reports out of version control. Use a task branch and have another person review changes before merging. Dataset publication requires an anonymization review.
