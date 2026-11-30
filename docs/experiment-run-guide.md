@@ -1,20 +1,10 @@
 # Hướng dẫn chạy thực nghiệm C3 theo nhóm
 
-C3 đo mức độ Claude và GPT phát hiện lại các vấn đề đã được ghi nhận khi review pull request. Nhóm dùng chung một bản dữ liệu và chia việc theo cấu hình chạy. Hướng dẫn dùng PowerShell trên Windows, từ thư mục gốc của repo.
+C3 đo mức độ Claude và GPT phát hiện lại các vấn đề đã được ghi nhận khi review pull request. **Mỗi thành viên tự chạy trọn đợt thực nghiệm trên cả D1, D2 và D3**, từ review đến chấm bằng mô hình và phân tích. Cả nhóm dùng chung bản mã và dữ liệu đầu vào. Mỗi người lưu kết quả riêng để đối chiếu giữa các đợt chạy. Hướng dẫn dùng PowerShell trên Windows, từ thư mục gốc của repo.
 
-## 1. Nhận phần việc và dữ liệu
+## 1. Nhận mã và dữ liệu chung
 
-Đợt chạy chính đã có kết quả lưu. Nếu đang hoàn thiện báo cáo hiện tại, dùng kết quả đã lưu để chấm tay và phân tích theo mục 5. Chỉ chạy các cấu hình được giao khi cần bổ sung kết quả hoặc tái lập đợt chạy.
-
-| Vai trò đề xuất | Việc phụ trách | Điều kiện bắt đầu |
-|---|---|---|
-| r1 | Chạy Claude review | Có gói dữ liệu và Claude CLI |
-| r2 | Chạy GPT review | Có gói dữ liệu và Codex CLI |
-| r3 | Chạy Claude làm giám khảo chính | Đã nhận đủ review cho cấu hình tương ứng |
-| r4 | Chạy GPT làm giám khảo phụ | Đã nhận review D1/D2 ở chế độ `diff`, lần 1 |
-| r5 | Điều phối dữ liệu, nhận kết quả, giao bài chấm tay và tổng hợp | Giữ bản dữ liệu chung và phân công cho từng người |
-
-Người điều phối gửi URL repo nội bộ, commit, vai trò và một gói ZIP đầu vào có SHA-256. Nếu commit thực nghiệm chưa có trên remote, người điều phối cung cấp riêng bản checkout hoặc Git bundle nội bộ chứa commit đó. Nhánh `docs/c3-experiment-guide` dùng để đọc và góp ý hướng dẫn. Gói dữ liệu giữ nguyên cây thư mục bên dưới, gồm toàn bộ JSON và `_meta.json` của từng bộ. D2 cần cả dữ liệu thu thập lẫn dữ liệu đã phân loại.
+Người điều phối gửi URL repo nội bộ, commit, mã thành viên (`r1` đến `r5`) và một gói ZIP đầu vào có SHA-256. Nếu commit thực nghiệm chưa có trên remote, người điều phối cung cấp riêng bản checkout hoặc Git bundle nội bộ chứa commit đó. Nhánh `docs/c3-experiment-guide` dùng để đọc và góp ý hướng dẫn. Gói dữ liệu giữ nguyên cây thư mục bên dưới, gồm toàn bộ JSON và `_meta.json` của từng bộ. D2 cần cả dữ liệu thu thập lẫn dữ liệu đã phân loại.
 
 ```text
 data/
@@ -24,11 +14,11 @@ data/
   classified/D2/  56 PR giữ lại để chạy
 ```
 
-Nếu chỉ chạy một bộ, có thể nhận riêng các thư mục tương ứng. Giữ nguyên đường dẫn tương đối `data` ở mọi máy. Pipeline ghi và đối chiếu trường `source` theo cách hệ điều hành biểu diễn đường dẫn, nên lượt chạy cần gộp với kết quả Windows cũng dùng Windows. Tái lập từ đầu thì dùng bản checkout riêng với gói đầu vào trên. Khi tiếp tục lượt đang dở, dùng lại thư mục và kết quả của chính lượt đó.
+Mỗi người bắt đầu trong một bản checkout riêng với gói đầu vào trên. Giữ đường dẫn tương đối `data` và bắt đầu với `data/reviews/`, `data/judgments/` và `results/review-cache/` chưa có dữ liệu, vì pipeline sẽ tiếp tục từ các kết quả đã lưu nếu tìm thấy. Khi tiếp tục đợt chạy đang dở, dùng lại bản checkout và kết quả của chính mình.
 
 ## 2. Thiết lập trên máy chạy
 
-Cần Git, Python 3.11 trở lên, `uv` và CLI phù hợp với phần việc. Chạy các lệnh sau trong bản clone hoặc bản checkout có commit thực nghiệm. Nếu nhận Git bundle `c3-experiment.bundle`, dùng `git fetch .\c3-experiment.bundle refs/heads/exp/c3-run-1205` trong bản clone trước. Commit dưới đây gồm prompt giám khảo đã chỉnh và phần phân tích đợt chạy chính.
+Cần Git, Python 3.11 trở lên, `uv`, Claude Code CLI và Codex CLI. Chạy các lệnh sau trong bản clone hoặc bản checkout có commit thực nghiệm. Nếu nhận Git bundle `c3-experiment.bundle`, dùng `git fetch .\c3-experiment.bundle refs/heads/exp/c3-run-1205` trong bản clone trước. Commit dưới đây gồm prompt giám khảo đã chỉnh và phần phân tích đợt chạy chính.
 
 ```powershell
 git switch --detach 33471bdbb1dcf81d9d52fb41e7415e9cc7c0ce84
@@ -50,12 +40,12 @@ C3_JUDGE_PRIMARY=claude
 C3_JUDGE_SECONDARY=gpt
 ```
 
-Đăng nhập CLI bằng tài khoản gói đăng ký được phân công. Đợt chính dùng Claude Code **2.1.195** và Codex CLI **0.172.0**. Nếu phiên bản đang dùng khác, báo người điều phối trước khi chạy chung đợt để thống nhất cách ghi nhận phiên bản. Giữ cùng phiên bản, mô hình và prompt khi chạy tiếp một cấu hình. Gói đầu vào đã chuẩn bị sẵn nên các bước review, judge và analyze không cần điền GitHub token, API key hay salt.
+Đăng nhập cả hai CLI bằng tài khoản gói đăng ký của mình. Đợt chính dùng Claude Code **2.1.195** và Codex CLI **0.172.0**. Nếu phiên bản đang dùng khác, báo người điều phối để thống nhất cách ghi nhận phiên bản khi so sánh. Giữ cùng phiên bản, mô hình và prompt khi chạy tiếp đợt của mình. Gói đầu vào đã chuẩn bị sẵn nên các bước review, judge và analyze không cần điền GitHub token, API key hay salt.
 
 ```powershell
 uv run c3 --help
-claude --version   # Người chạy Claude
-codex --version    # Người chạy GPT
+claude --version
+codex --version
 ```
 
 Nếu CLI chỉ được tìm thấy qua `.cmd` hoặc `c3` báo lỗi preflight trên Windows, trỏ biến môi trường PowerShell tới executable thật của CLI rồi kiểm tra lại. Ví dụ:
@@ -69,53 +59,78 @@ Dùng `C3_CODEX_BIN` tương ứng cho Codex. Chế độ `agent` cần tải m�
 
 ## 3. Chạy review
 
-Chạy từng lệnh thuộc phần việc được giao. D1 dùng `--runs 3` cho `diff` để chạy cả lần 1–3. Nếu cần bàn giao lần 1 sớm cho giám khảo, chạy lệnh đó với `--runs 1` trước, rồi chạy lại với `--runs 3` để bổ sung lần 2 và 3.
+Mỗi thành viên chạy tất cả cấu hình dưới đây. Đây là ma trận của đợt gốc, tổng cộng **439 lượt review trên mỗi máy**.
+
+| Bộ | Claude | GPT | Số lượt review |
+|---|---|---|---:|
+| D1 | `diff` 3 lần, `agent` 1 lần | `diff` 3 lần, `agent` 1 lần | 200 |
+| D2 | `diff` 1 lần, `agent` 1 lần | `diff` 1 lần, `agent` 1 lần | 224 |
+| D3 | `diff` 1 lần | Ngoài ma trận D3 | 15 |
+
+Chạy cả khối PowerShell sau. Giữ `$matrix` trong phiên PowerShell để dùng tiếp ở mục 4. Nếu mở terminal mới, chép lại phần khai báo `$matrix`.
 
 ```powershell
-# r1 — Claude
-uv run c3 review --dataset D3 --reviewer claude --mode diff --runs 1
-uv run c3 review --dataset D1 --reviewer claude --mode diff --runs 3
-uv run c3 review --dataset D1 --reviewer claude --mode agent --runs 1
-uv run c3 review --dataset D2 --reviewer claude --mode diff --runs 1
-uv run c3 review --dataset D2 --reviewer claude --mode agent --runs 1
+$matrix = @(
+    @{Dataset='D3'; Reviewer='claude'; Mode='diff';  Runs=1}
+    @{Dataset='D1'; Reviewer='claude'; Mode='diff';  Runs=3}
+    @{Dataset='D1'; Reviewer='claude'; Mode='agent'; Runs=1}
+    @{Dataset='D1'; Reviewer='gpt';    Mode='diff';  Runs=3}
+    @{Dataset='D1'; Reviewer='gpt';    Mode='agent'; Runs=1}
+    @{Dataset='D2'; Reviewer='claude'; Mode='diff';  Runs=1}
+    @{Dataset='D2'; Reviewer='claude'; Mode='agent'; Runs=1}
+    @{Dataset='D2'; Reviewer='gpt';    Mode='diff';  Runs=1}
+    @{Dataset='D2'; Reviewer='gpt';    Mode='agent'; Runs=1}
+)
 
-# r2 — GPT
-uv run c3 review --dataset D1 --reviewer gpt --mode diff --runs 3
-uv run c3 review --dataset D1 --reviewer gpt --mode agent --runs 1
-uv run c3 review --dataset D2 --reviewer gpt --mode diff --runs 1
-uv run c3 review --dataset D2 --reviewer gpt --mode agent --runs 1
+foreach ($job in $matrix) {
+    uv run c3 review --dataset $job.Dataset --reviewer $job.Reviewer --mode $job.Mode --runs $job.Runs
+    if ($LASTEXITCODE -ne 0) { throw "Review failed for $($job.Dataset)/$($job.Reviewer)/$($job.Mode)" }
+}
 ```
 
 Khi mất kết nối, hết lượt hoặc tiến trình bị ngắt, chạy lại đúng lệnh sau khi xử lý nguyên nhân. Kết quả hợp lệ được giữ lại; các lượt lỗi được thử lại khi chạy lại `review`. Nếu gặp `fingerprint mismatch`, báo điều phối và đối chiếu commit, phiên bản CLI, cấu hình, input và đường dẫn trước khi làm tiếp. Giữ log `rejected_attempts.jsonl` nếu có.
 
-Kiểm tra mỗi thư mục `runN` có 25 JSON cho D1, 56 cho D2 hoặc 15 cho D3. Ví dụ kiểm tra D2 GPT diff lần 1:
+Chạy kiểm tra sau trước khi sang bước `judge`. Nếu có thư mục thiếu file hoặc có review lỗi, xử lý các dòng được báo rồi chạy lại khối review.
 
 ```powershell
-$files = @(Get-ChildItem 'data/reviews/D2/gpt/diff/run1' -File -Filter '*.json' -ErrorAction Stop)
-$files.Count
-$files | ForEach-Object {
-    $review = Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($null -ne $review.error -or $review.parse_error -ne $false) {
-        [pscustomobject]@{ PR = $review.pr_id; Error = $review.error; ParseError = $review.parse_error }
+$expected = @{D1=25; D2=56; D3=15}
+$invalid = @(
+    foreach ($job in $matrix) {
+        foreach ($run in 1..($job.Runs)) {
+            $folder = "data/reviews/$($job.Dataset)/$($job.Reviewer)/$($job.Mode)/run$run"
+            $files = @(Get-ChildItem -LiteralPath $folder -File -Filter '*.json' -ErrorAction SilentlyContinue)
+            if ($files.Count -ne $expected[$job.Dataset]) {
+                "$folder has $($files.Count) files, expected $($expected[$job.Dataset])"
+            }
+            foreach ($file in $files) {
+                $review = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+                if ($null -ne $review.error -or $review.parse_error -ne $false) {
+                    "$folder/$($file.Name) error=$($review.error) parse_error=$($review.parse_error)"
+                }
+            }
+        }
+    }
+)
+if ($invalid.Count -gt 0) { throw ($invalid -join [Environment]::NewLine) }
+'All 439 review records passed the count and status checks.'
+```
+
+`comments: []` là kết quả hợp lệ khi `error` là `null` và `parse_error` là `false`.
+
+## 4. Chạy giám khảo và phân tích trên máy mình
+
+Mỗi thành viên dùng Claude làm giám khảo chính cho toàn bộ review do mình chạy. Khối sau dùng `$matrix` ở mục 3.
+
+```powershell
+foreach ($job in $matrix) {
+    foreach ($run in 1..($job.Runs)) {
+        uv run c3 judge --judge claude --dataset $job.Dataset --reviewer $job.Reviewer --mode $job.Mode --run $run
+        if ($LASTEXITCODE -ne 0) { throw "Judge failed for $($job.Dataset)/$($job.Reviewer)/$($job.Mode)/run$run" }
     }
 }
 ```
 
-Kiểm tra đủ số file và xử lý các dòng lỗi trước khi báo hoàn tất. `comments: []` là kết quả hợp lệ khi `error` là `null` và `parse_error` là `false`.
-
-## 4. Chạy giám khảo và nộp kết quả
-
-Giám khảo giải nén các gói review đã nhận vào đúng vị trí `data/reviews/`. Giám khảo chính chạy từng cấu hình đã nhận đủ review. Ví dụ dưới đây chấm D1/Claude/diff cả ba lần và D3/Claude/diff lần 1. Với các cấu hình còn lại ở mục 3, dùng đúng `--dataset`, `--reviewer`, `--mode` và `--run 1`.
-
-```powershell
-foreach ($run in 1..3) {
-    uv run c3 judge --judge claude --dataset D1 --reviewer claude --mode diff --run $run
-    if ($LASTEXITCODE -ne 0) { throw "Judge failed for D1/claude/diff/run$run" }
-}
-uv run c3 judge --judge claude --dataset D3 --reviewer claude --mode diff --run 1
-```
-
-D1/GPT/diff cũng chấm đủ `--run 1`, `--run 2` và `--run 3`. Giám khảo phụ chỉ chấm mẫu kiểm tra của D1/D2, chế độ `diff`, lần 1. Với seed chung, mỗi reviewer có 5 PR được chấm chéo ở D1 và 11 PR ở D2.
+Sau đó dùng GPT làm giám khảo phụ trên mẫu D1/D2, chế độ `diff`, lần 1. Với seed chung, mỗi reviewer có 5 PR được chấm chéo ở D1 và 11 PR ở D2, tổng cộng 32 lượt chấm chéo cho mỗi thành viên.
 
 ```powershell
 foreach ($dataset in 'D1', 'D2') {
@@ -126,15 +141,23 @@ foreach ($dataset in 'D1', 'D2') {
 }
 ```
 
-Kiểm tra dòng tổng kết của `judge`: `judged` phải bằng số PR được giao và hai trường `skipped_run_error`, `skipped_parse_error` phải bằng 0. Nếu bị ngắt, chạy lại cùng lệnh sau khi xử lý nguyên nhân. Nếu review phải chạy lại sau khi đã chấm, báo điều phối để cập nhật cả judgment và mọi bài chấm tay phụ thuộc vào review đó.
+Kiểm tra dòng tổng kết của `judge`. `judged` phải bằng số PR của cấu hình hoặc của mẫu chấm chéo. Hai trường `skipped_run_error` và `skipped_parse_error` phải bằng 0. Nếu bị ngắt, chạy lại cùng lệnh sau khi xử lý nguyên nhân. Nếu review phải chạy lại sau khi đã chấm, cập nhật cả judgment và mọi bài chấm tay phụ thuộc vào review đó.
 
-**Khi bàn giao**, nén các thư mục của cấu hình mình chạy, giữ đường dẫn từ `data/` để giải nén đúng chỗ. Review nằm ở `data/reviews/<bộ>/<reviewer>/<chế độ>/`; judgment nằm ở `data/judgments/<bộ>/<giám khảo>/<reviewer>/<chế độ>/runN/`. Giữ `_meta.json` của judgment và log lượt bị loại. Kèm mã thành viên, commit, cấu hình đã chạy, phiên bản CLI, số PR hợp lệ và lỗi còn lại nếu có. Khi hai gói có cùng đường dẫn nhưng nội dung khác nhau, người điều phối đối chiếu với người chạy trước khi gộp. Gửi qua kênh nội bộ của nhóm. Loại `.env`, thông tin đăng nhập, `review-cache` và khóa chấm mù khỏi gói bàn giao.
+```powershell
+uv run c3 analyze
+```
 
-## 5. Chấm tay và tổng hợp
+Kiểm tra `rq1_rq2.csv` trong `results/`. Khi mọi lượt đầy đủ, `n_valid_judgment` là 75 cho mỗi cấu hình D1/diff, 25 cho mỗi D1/agent, 56 cho mỗi cấu hình D2 và 15 cho D3. Kiểm tra `rq3_variability.csv`, `rq6_context.csv` và `judge_agreement.csv` để xác nhận đủ lần chạy lặp, cặp diff/agent và mẫu chấm chéo.
+
+**Khi bàn giao**, mỗi người gửi một ZIP riêng theo mã thành viên, ví dụ `c3-r1.zip`. Giữ các đường dẫn `data/reviews/`, `data/judgments/` và các bảng CSV trong `results/`. Giữ `_meta.json` của judgment và log lượt bị loại. Ghi kèm commit, SHA-256 của gói đầu vào, phiên bản hai CLI và lỗi còn lại nếu có. Gửi qua kênh nội bộ và loại `.env`, thông tin đăng nhập, `review-cache` và khóa chấm mù khỏi ZIP. Người điều phối giải nén mỗi ZIP vào một thư mục riêng theo mã thành viên và so sánh các bảng CSV giữa các đợt chạy. Hai người có thể tạo cùng đường dẫn artifact nhưng nội dung khác nhau, nên mỗi đợt cần giữ nguyên bộ review và judgment đi cùng nhau.
+
+## 5. Chấm tay cho đợt dùng trong báo cáo nhóm
 
 ### Chuẩn bị gói chấm
 
-**Với kết quả hiện tại**, gói hiệu chuẩn có 20 mục và gói D2 có 80 mục, chia đều giữa hai reviewer. Gói D1 cũ có 71 mục của Claude. Người điều phối xuất lại D1 trước khi gửi bài chấm để có đủ **116 mục** theo giám khảo chính, gồm 71 của Claude và 45 của GPT.
+Sau khi mọi người đã tự chạy và phân tích ở mục 4, chọn đợt chạy làm nguồn cho phần chấm tay của báo cáo nhóm. Nhãn được gắn với fingerprint của review từ đợt đã chọn. Nếu cần chấm tay một đợt khác, xuất gói riêng từ review và judgment của đợt đó.
+
+**Với đợt chạy gốc**, gói hiệu chuẩn có 20 mục và gói D2 có 80 mục, chia đều giữa hai reviewer. Gói D1 cũ có 71 mục của Claude. Người điều phối xuất lại D1 trước khi gửi bài chấm để có đủ **116 mục** theo giám khảo chính, gồm 71 của Claude và 45 của GPT.
 
 Để xuất bài, dùng một bản checkout Windows riêng với `C3_DATA_DIR=data`. Copy dữ liệu đầu vào, các thư mục review `diff/run1` cần dùng và thư mục giám khảo chính `data/judgments/<bộ>/claude/` vào đúng vị trí. Giữ judgment GPT trên máy tổng hợp. `sample` bỏ qua cả PR nếu thấy hai giám khảo trả về tập ghép khác nhau, nên bản checkout dùng để xuất bài chỉ cần judgment chính. Chạy lệnh D1 bên dưới, kiểm tra `items` trong dòng tổng kết, rồi chuyển gói `annotation-d1-full` và khóa riêng tương ứng về máy điều phối. Với một đợt tái lập, tạo đủ ba gói từ kết quả của đợt đó.
 
@@ -188,4 +211,4 @@ if ($LASTEXITCODE -ne 0) { throw 'Label bundle creation failed' }
 uv run c3 analyze --labels-dir results/labels
 ```
 
-Có thể chạy `uv run c3 analyze` trước khi nhận nhãn. `analyze` ghi lại các bảng trong `results/`. Sau khi chạy, đối chiếu `rq1_rq2.csv` với số cấu hình và số lượt hợp lệ đã bàn giao. Khi mọi lượt đầy đủ, số judgment chính là 75 cho mỗi cấu hình D1/diff (25 PR × 3 lần), 25 cho mỗi D1/agent, 56 cho mỗi D2 và 15 cho D3. Kiểm tra `rq3_variability.csv`, `rq6_context.csv` và `judge_agreement.csv` để xác nhận đủ lần chạy lặp, cặp diff/agent và mẫu chấm chéo. Mẫu D2 được báo là `sampled_estimate`. Các chỉ số cần nhãn cho `agent` có thể còn trống vì đợt chấm tay này lấy góp ý `diff`. Bản nháp báo cáo nằm tại `docs/report/c3-report.md` trong bản checkout thực nghiệm.
+`analyze --labels-dir` ghi lại các bảng của đợt được chọn trong `results/`. Đối chiếu trạng thái nhãn trong `rq1_rq2.csv`. Mẫu D2 được báo là `sampled_estimate`. Các chỉ số cần nhãn cho `agent` có thể còn trống vì đợt chấm tay này lấy góp ý `diff`. Bản nháp báo cáo nằm tại `docs/report/c3-report.md` trong bản checkout thực nghiệm.
