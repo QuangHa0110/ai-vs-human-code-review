@@ -6,12 +6,12 @@ C3 đo mức độ Claude và GPT phát hiện lại các vấn đề đã đư�
 
 ## 1. Nhận mã và dữ liệu chung
 
-Người điều phối gửi URL repo, mã thành viên (`r1` đến `r5`) và hai đầu vào dùng chung:
+Người điều phối gửi URL repo và mã thành viên (`r1` đến `r5`). Mỗi thành viên chuẩn bị hai đầu vào dùng chung:
 
-| Đầu vào | Người điều phối chuẩn bị | Thành viên sử dụng |
+| Đầu vào | Lấy ở đâu | Thành viên sử dụng |
 |---|---|---|
-| **Mã thực nghiệm** | Commit `33471bd` và `c3-experiment.bundle` nếu commit chưa có trên GitHub | Clone repo rồi lấy đúng commit theo mục 2. Nhánh `docs/c3-experiment-guide` chứa tài liệu hướng dẫn. |
-| **Dữ liệu thực nghiệm** | `c3-input.zip` chứa bốn thư mục bên dưới, gồm toàn bộ JSON và `_meta.json`. Gửi kèm SHA-256 của ZIP. | Đối chiếu SHA-256 rồi giải nén vào gốc repo như mục 2. Cả nhóm dùng đúng tập PR, commit review và nhận xét tham chiếu của đợt gốc. |
+| **Mã thực nghiệm** | Commit `33471bd`. Nếu commit chưa có trên GitHub, nhận `c3-experiment.bundle` từ người điều phối. | Clone repo rồi lấy đúng commit theo mục 2. Nhánh `docs/c3-experiment-guide` chứa tài liệu hướng dẫn. |
+| **Dữ liệu thực nghiệm** | [Tải c3-input.zip từ GitHub](https://raw.githubusercontent.com/QuangHa0110/ai-vs-human-code-review/211cafa44d0a6bc35ab5f6123adc8c0ab1d94833/datasets/c3-input.zip). Link trỏ đến commit cố định `211cafa` trên nhánh `data/c3-experiment-input`. | Lưu ZIP vào gốc repo. Kiểm tra SHA-256 và giải nén theo mục 2. Cả nhóm dùng đúng tập PR, commit review và nhận xét tham chiếu của đợt gốc. |
 
 D2 cần cả 60 PR đã thu thập và 56 PR đã qua phân loại. Pipeline đối chiếu hai manifest rồi review trên 56 PR được giữ lại. Thành viên bắt đầu từ dữ liệu đã chuẩn bị, nên quy trình chạy không có bước tải benchmark, crawl GitHub hay phân loại lại nhận xét.
 
@@ -31,12 +31,22 @@ Cần Git, Python 3.11 trở lên, `uv`, Claude Code CLI và Codex CLI. Chạy c
 
 ```powershell
 git switch --detach 33471bdbb1dcf81d9d52fb41e7415e9cc7c0ce84
+if ($LASTEXITCODE -ne 0) { throw 'Fetch the experiment commit before continuing.' }
 uv sync --locked --extra dev
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-Get-FileHash .\c3-input.zip -Algorithm SHA256
 ```
 
-`c3-input.zip` là tên dùng trong ví dụ. So SHA-256 với giá trị người điều phối gửi rồi giải nén vào gốc repo. Đặt các dòng sau trong `.env` và kiểm tra biến cùng tên trong PowerShell nếu CLI đọc cấu hình khác dự kiến. Biến môi trường của shell được ưu tiên hơn `.env`.
+Sau khi tải `c3-input.zip` từ mục 1 vào gốc repo, chạy khối sau. Lệnh chỉ giải nén sau khi mã SHA-256 khớp với bản của đợt gốc.
+
+```powershell
+$expectedSha256 = 'fabd9aa77b41ef3214edf5718f3b02c87540ea83ae7c6976605c05039f153fe6'
+$actualSha256 = uv run python -c "from hashlib import sha256; from pathlib import Path; print(sha256(Path('c3-input.zip').read_bytes()).hexdigest())"
+if ($LASTEXITCODE -ne 0 -or $actualSha256 -ne $expectedSha256) { throw 'Input ZIP SHA-256 mismatch.' }
+uv run python -m zipfile -e .\c3-input.zip .
+if ($LASTEXITCODE -ne 0) { throw 'Input ZIP extraction failed.' }
+```
+
+Đặt các dòng sau trong `.env` và kiểm tra biến cùng tên trong PowerShell nếu CLI đọc cấu hình khác dự kiến. Biến môi trường của shell được ưu tiên hơn `.env`.
 
 ```dotenv
 C3_DATA_DIR=data
