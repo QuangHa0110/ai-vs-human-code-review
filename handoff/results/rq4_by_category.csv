@@ -1,0 +1,41 @@
+dataset,reviewer,mode,category,hits,references,recall
+D1,claude,agent,Maintainability and Readability,8,30,0.26666666666666666
+D1,claude,agent,Security Vulnerability,1,1,1.0
+D1,claude,agent,Code Defect,7,11,0.6363636363636364
+D1,claude,agent,Performance,2,6,0.3333333333333333
+D1,claude,diff,Maintainability and Readability,7,30,0.23333333333333334
+D1,claude,diff,Security Vulnerability,0,1,0.0
+D1,claude,diff,Code Defect,7,11,0.6363636363636364
+D1,claude,diff,Performance,5,6,0.8333333333333334
+D1,gpt,agent,Maintainability and Readability,2,30,0.06666666666666667
+D1,gpt,agent,Security Vulnerability,0,1,0.0
+D1,gpt,agent,Code Defect,4,11,0.36363636363636365
+D1,gpt,agent,Performance,3,6,0.5
+D1,gpt,diff,Maintainability and Readability,1,30,0.03333333333333333
+D1,gpt,diff,Security Vulnerability,0,1,0.0
+D1,gpt,diff,Code Defect,4,11,0.36363636363636365
+D1,gpt,diff,Performance,3,6,0.5
+D2,claude,agent,error_handling,1,8,0.125
+D2,claude,agent,performance,0,7,0.0
+D2,claude,agent,logic_bug,3,18,0.16666666666666666
+D2,claude,agent,testing,7,54,0.12962962962962962
+D2,claude,agent,design_maintainability,7,38,0.18421052631578946
+D2,claude,agent,style_naming_docs,3,18,0.16666666666666666
+D2,claude,diff,error_handling,3,8,0.375
+D2,claude,diff,performance,1,7,0.14285714285714285
+D2,claude,diff,logic_bug,4,18,0.2222222222222222
+D2,claude,diff,testing,7,54,0.12962962962962962
+D2,claude,diff,design_maintainability,7,38,0.18421052631578946
+D2,claude,diff,style_naming_docs,3,18,0.16666666666666666
+D2,gpt,agent,error_handling,2,8,0.25
+D2,gpt,agent,performance,0,7,0.0
+D2,gpt,agent,logic_bug,10,18,0.5555555555555556
+D2,gpt,agent,testing,7,54,0.12962962962962962
+D2,gpt,agent,design_maintainability,3,38,0.07894736842105263
+D2,gpt,agent,style_naming_docs,1,18,0.05555555555555555
+D2,gpt,diff,error_handling,1,8,0.125
+D2,gpt,diff,performance,2,7,0.2857142857142857
+D2,gpt,diff,logic_bug,5,18,0.2777777777777778
+D2,gpt,diff,testing,6,54,0.1111111111111111
+D2,gpt,diff,design_maintainability,4,38,0.10526315789473684
+D2,gpt,diff,style_naming_docs,2,18,0.1111111111111111

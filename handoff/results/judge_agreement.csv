@@ -1,0 +1,5 @@
+dataset,reviewer,mode,n_references,agreement,kappa,primary_hits,secondary_hits,status
+D1,claude,diff,23,0.9130434782608695,0.8230769230769229,10,10,ok
+D1,gpt,diff,23,1.0,1.0,2,2,ok
+D2,claude,diff,28,1.0,1.0,2,2,ok
+D2,gpt,diff,28,0.8928571428571429,0.5116279069767445,4,3,ok

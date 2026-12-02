@@ -1,0 +1,6 @@
+dataset,reviewer,n_paired_pr_runs,recall_agent_minus_diff,recall_p_value,n_ai_agent_minus_diff,mismatch_agent_minus_diff,mismatch_status,true_noise_share_agent_minus_diff,noise_delta_ci_low,noise_delta_ci_high,n_noise_pairs,noise_status,pr_id,run_idx,status
+D1,claude,25,-0.020833333333333315,0.4266573342665733,-1.36,-0.05485175202156334,ok,,,,0,labels_not_supplied,,,ok
+D1,gpt,25,0.020833333333333343,0.5588441155884412,0.88,0.058974358974358876,ok,,,,0,labels_not_supplied,,,ok
+D2,claude,56,-0.02797202797202797,0.7195280471952805,-0.35714285714285715,-0.005036630036630019,ok,,,,0,labels_not_supplied,,,ok
+D2,gpt,56,0.020979020979020963,0.5277472252774722,0.7321428571428571,0.048818088386433756,ok,,,,0,labels_not_supplied,,,ok
+D3,claude,0,,,,,missing_agent_pair,,,,,missing_agent_pair,,,missing_agent_pair

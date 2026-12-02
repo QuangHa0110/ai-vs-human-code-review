@@ -1,0 +1,10 @@
+dataset,reviewer,mode,runs,recall_sd,hit_jaccard_mean,status
+D1,claude,agent,1,,,incomplete_or_single_run
+D1,claude,diff,3,0.025983731852596816,0.8133333333333334,ok
+D1,gpt,agent,1,,,incomplete_or_single_run
+D1,gpt,diff,3,0.01701034543599429,0.9333333333333333,ok
+D2,claude,agent,1,,,incomplete_or_single_run
+D2,claude,diff,1,,,incomplete_or_single_run
+D2,gpt,agent,1,,,incomplete_or_single_run
+D2,gpt,diff,1,,,incomplete_or_single_run
+D3,claude,diff,1,,,incomplete_or_single_run
