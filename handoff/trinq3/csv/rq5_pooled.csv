@@ -1,0 +1,7 @@
+dataset,mode,party,pooled_recall,n_issues,human_precision,status,pool_status
+D1,agent,human,0.3037974683544304,158,0.8275862068965517,ok,baseline_only_labels_not_supplied
+D1,agent,claude,0.4050632911392405,158,,ok,baseline_only_labels_not_supplied
+D1,agent,gpt,0.2088607594936709,158,,ok,baseline_only_labels_not_supplied
+D1,diff,human,0.3037974683544304,158,0.8275862068965517,ok,baseline_only_labels_not_supplied
+D1,diff,claude,0.44936708860759494,158,,ok,baseline_only_labels_not_supplied
+D1,diff,gpt,0.1962025316455696,158,,ok,baseline_only_labels_not_supplied

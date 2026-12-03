@@ -1,0 +1,9 @@
+dataset,mode,reviewer_a,reviewer_b,recall_difference,only_a,only_b,p_value,p_holm,odds_ratio,n_paired_prs,primary,status
+D1,agent,claude,gpt,0.18115942028985507,,,0.0244975502449755,,,23,pr_cluster_permutation,ok
+D1,agent,claude,gpt,,10,2,0.03857421875,0.03857421875,4.2,,exploratory_reference_mcnemar,ok
+D1,diff,claude,gpt,0.22101449275362317,,,0.0034996500349965005,,,23,pr_cluster_permutation,ok
+D1,diff,claude,gpt,,11,1,0.00634765625,0.00634765625,7.666666666666667,,exploratory_reference_mcnemar,ok
+D2,agent,claude,gpt,0.03333333333333333,,,0.5109489051094891,,,56,pr_cluster_permutation,ok
+D2,agent,claude,gpt,,19,16,0.735878800856881,0.735878800856881,1.1818181818181819,,exploratory_reference_mcnemar,ok
+D2,diff,claude,gpt,0.08839285714285715,,,0.08899110088991101,,,56,pr_cluster_permutation,ok
+D2,diff,claude,gpt,,20,9,0.06142834573984146,0.06142834573984146,2.1578947368421053,,exploratory_reference_mcnemar,ok
