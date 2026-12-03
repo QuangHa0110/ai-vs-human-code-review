@@ -69,7 +69,10 @@ def test_checkout_preserves_occupied_destination(history, tmp_path, kind):
     marker.write_text("keep")
     dest = tmp_path / "snapshot"
     if kind == "symlink":
-        dest.symlink_to(protected, target_is_directory=True)
+        try:
+            dest.symlink_to(protected, target_is_directory=True)
+        except OSError as exc:  # Windows needs admin rights or Developer Mode.
+            pytest.skip(f"cannot create directory symlink here: {exc}")
     elif kind == "file":
         dest.write_text("keep")
     else:
