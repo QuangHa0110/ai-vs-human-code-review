@@ -27,7 +27,7 @@ def test_checkout_contains_only_target_commit(history, tmp_path):
 
     repo, (first, target, future) = history
     dest = tmp_path / "snapshot"
-    assert prepare_checkout(repo.as_uri(), target, dest) == dest
+    assert prepare_checkout(str(repo), target, dest) == dest
     assert git(dest, "rev-parse", "HEAD") == target
     assert git(dest, "rev-list", "--count", "HEAD") == "1"
     assert git(dest, "for-each-ref") == ""
@@ -44,7 +44,7 @@ def test_checkout_wrong_sha_raises(history, tmp_path):
     repo, _ = history
     dest = tmp_path / "snapshot"
     with pytest.raises(RuntimeError, match="fetch"):
-        prepare_checkout(repo.as_uri(), "2" * 40, dest)
+        prepare_checkout(str(repo), "2" * 40, dest)
     assert not dest.exists()
 
 
@@ -54,7 +54,7 @@ def test_checkout_rejects_non_40_character_sha(history, tmp_path):
     repo, _ = history
     dest = tmp_path / "snapshot"
     with pytest.raises(ValueError, match="40-character"):
-        prepare_checkout(repo.as_uri(), "a" * 64, dest)
+        prepare_checkout(str(repo), "a" * 64, dest)
     assert not dest.exists()
 
 
@@ -78,7 +78,7 @@ def test_checkout_preserves_occupied_destination(history, tmp_path, kind):
     else:
         dest = protected
     with pytest.raises(RuntimeError, match="occupied"):
-        prepare_checkout(repo.as_uri(), target, dest)
+        prepare_checkout(str(repo), target, dest)
     assert marker.read_text() == "keep"
     assert not (protected / ".git").exists()
     if kind == "file":

@@ -167,9 +167,12 @@ def test_api_payload_usage_error_and_agent_rejection(runner_type):
     assert 'secret' not in error.error
 
 
-def test_make_runner_does_not_silently_fallback():
+def test_make_runner_does_not_silently_fallback(monkeypatch):
     settings = Settings()
     settings.reviewers['gpt'].model = 'pinned'
+    # On Windows PATH can resolve the npm .cmd shim, which is deliberately
+    # rejected by _cli_path. Pin the executable in this unit test instead.
+    monkeypatch.setenv('C3_CODEX_BIN', 'codex-test-executable')
     assert isinstance(make_runner('gpt', settings), CodexCliRunner)
     settings.reviewers['gpt'].backend = 'openai_api'
     with pytest.raises(ValueError, match='API key'):
